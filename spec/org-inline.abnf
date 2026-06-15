@@ -234,8 +234,11 @@ latex-char          =  %x20-23 / %x25-7E / %x80-FF     ; any byte except `$`
 
 subscript           =  "_" subscript-body
 superscript         =  "^" superscript-body
-subscript-body      =  "{" 1*non-brace "}" / 1*ALPHA / 1*DIGIT
-superscript-body    =  "{" 1*non-brace "}" / 1*ALPHA / 1*DIGIT
+; Non-braced body matches Emacs `org-match-substring-regexp`:
+; an optional sign, then alnum / `.` / `,` / `\`, ending in an alnum.
+subscript-body      =  "{" 1*non-brace "}" / script-plain
+superscript-body    =  "{" 1*non-brace "}" / script-plain
+script-plain        =  ["+" / "-"] *(ALPHA / DIGIT / "." / "," / "\") (ALPHA / DIGIT)
 
 ; ============================================================================
 ; Line breaks  (Worg §17 Line Breaks)

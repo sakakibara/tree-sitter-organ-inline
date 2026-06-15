@@ -1045,13 +1045,38 @@ static bool try_inline_babel_call(InlineState *s, TSLexer *lexer, const bool *va
 }
 
 
+/* Non-braced sub/superscript body, per Emacs `org-match-substring-regexp`:
+ * `[-+]?[[:alnum:].,\]*[[:alnum:]]` — an optional leading sign, then a run
+ * of alphanumerics / `.` / `,` / `\`, and the body must END in an
+ * alphanumeric.  mark_end trails the last alphanumeric so trailing
+ * punctuation (`x_2.`) is excluded.  Returns true iff a body was matched
+ * (the lexer is positioned at the script-body start, after `_`/`^`). */
+static bool scan_script_body(TSLexer *lexer) {
+    if (lexer->lookahead == '+' || lexer->lookahead == '-')
+        lexer->advance(lexer, false);
+    if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)) return false;
+    lexer->advance(lexer, false);
+    lexer->mark_end(lexer);
+    while (!lexer->eof(lexer)) {
+        int32_t c = lexer->lookahead;
+        if (is_alpha(c) || is_digit(c)) {
+            lexer->advance(lexer, false);
+            lexer->mark_end(lexer);
+        } else if (c == '.' || c == ',' || c == '\\') {
+            lexer->advance(lexer, false);
+        } else {
+            break;
+        }
+    }
+    return true;
+}
+
 static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     (void)s;
     if (!valid_symbols[EXT_SUBSCRIPT_TOKEN]) return false;
     if (lexer->lookahead != '_') return false;
     lexer->advance(lexer, false);
-    int32_t c = lexer->lookahead;
-    if (c == '{') {
+    if (lexer->lookahead == '{') {
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
             lexer->advance(lexer, false);
@@ -1060,9 +1085,7 @@ static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symb
         lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
         return true;
     }
-    if (is_alpha(c) || is_digit(c)) {
-        while (!lexer->eof(lexer) && (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)))
-            lexer->advance(lexer, false);
+    if (scan_script_body(lexer)) {
         lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
         return true;
     }
@@ -1074,8 +1097,7 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
     if (!valid_symbols[EXT_SUPERSCRIPT_TOKEN]) return false;
     if (lexer->lookahead != '^') return false;
     lexer->advance(lexer, false);
-    int32_t c = lexer->lookahead;
-    if (c == '{') {
+    if (lexer->lookahead == '{') {
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
             lexer->advance(lexer, false);
@@ -1084,9 +1106,7 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
         lexer->result_symbol = (TSSymbol)EXT_SUPERSCRIPT_TOKEN;
         return true;
     }
-    if (is_alpha(c) || is_digit(c)) {
-        while (!lexer->eof(lexer) && (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)))
-            lexer->advance(lexer, false);
+    if (scan_script_body(lexer)) {
         lexer->result_symbol = (TSSymbol)EXT_SUPERSCRIPT_TOKEN;
         return true;
     }
@@ -1508,7 +1528,17 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
                 lexer->result_symbol = (TSSymbol)EXT_UNDERLINE_OPEN;
                 return true;
             }
-            if (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)) {
+            if (lexer->lookahead == '+' || lexer->lookahead == '-') {
+                /* A leading sign means subscript: underline bodies never
+                 * begin with `+`/`-`, so there is no `_text_` ambiguity. */
+                if (scan_script_body(lexer)) {
+                    lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
+                    return true;
+                }
+                /* `_+`/`_-` with no body — fall through to the post-char
+                 * rule below (underline open or reject). */
+            }
+            else if (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)) {
                 /* Could be no-brace subscript `_X` OR underline `_text_`.
                  * Walk through the alpha/digit run; if a closing `_`
                  * follows it, treat the leading `_` as underline open

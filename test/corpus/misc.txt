@@ -100,3 +100,73 @@ a_ b
 (inline_content
   (plain_text)
   (plain_text))
+
+==================
+Subscript with leading sign
+==================
+x_-2
+---
+
+(inline_content
+  (plain_text)
+  (subscript))
+
+==================
+Superscript with leading sign
+==================
+x^+2
+---
+
+(inline_content
+  (plain_text)
+  (superscript))
+
+==================
+Subscript with internal dot
+==================
+x_2.5
+---
+
+(inline_content
+  (plain_text)
+  (subscript))
+
+==================
+Superscript with internal dot
+==================
+x^2.5
+---
+
+(inline_content
+  (plain_text)
+  (superscript))
+
+==================
+Subscript trailing punctuation trimmed
+==================
+x_2.
+---
+
+(inline_content
+  (plain_text)
+  (subscript)
+  (plain_text))
+
+==================
+Subscript standalone with leading sign
+==================
+_-2
+---
+
+(inline_content
+  (subscript))
+
+==================
+Underline still wins over signed-subscript shape
+==================
+_word_
+---
+
+(inline_content
+  (underline
+    (plain_text)))
