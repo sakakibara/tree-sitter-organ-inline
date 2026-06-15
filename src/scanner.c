@@ -1130,6 +1130,20 @@ static bool scan_script_body(TSLexer *lexer) {
     return true;
 }
 
+/* When `_`/`^` has been consumed but no valid script body follows AND
+ * input has ended, the marker would be orphaned — the plain_text
+ * fallback has nothing left to consume — so emit it (and any chars
+ * consumed while probing) as literal text rather than failing the scan,
+ * which would otherwise ERROR on a trailing `_` (`snake_case_`). */
+static bool script_marker_as_text(TSLexer *lexer, const bool *valid_symbols) {
+    if (lexer->eof(lexer) && valid_symbols[EXT_PLAIN_TEXT_TOKEN]) {
+        lexer->mark_end(lexer);
+        lexer->result_symbol = (TSSymbol)EXT_PLAIN_TEXT_TOKEN;
+        return true;
+    }
+    return false;
+}
+
 static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     (void)s;
     if (!valid_symbols[EXT_SUBSCRIPT_TOKEN]) return false;
@@ -1139,7 +1153,7 @@ static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symb
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
             lexer->advance(lexer, false);
-        if (lexer->lookahead != '}') return false;
+        if (lexer->lookahead != '}') return script_marker_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
         return true;
@@ -1148,7 +1162,7 @@ static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symb
         lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
         return true;
     }
-    return false;
+    return script_marker_as_text(lexer, valid_symbols);
 }
 
 static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
@@ -1160,7 +1174,7 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
             lexer->advance(lexer, false);
-        if (lexer->lookahead != '}') return false;
+        if (lexer->lookahead != '}') return script_marker_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         lexer->result_symbol = (TSSymbol)EXT_SUPERSCRIPT_TOKEN;
         return true;
@@ -1169,7 +1183,7 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
         lexer->result_symbol = (TSSymbol)EXT_SUPERSCRIPT_TOKEN;
         return true;
     }
-    return false;
+    return script_marker_as_text(lexer, valid_symbols);
 }
 
 static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {

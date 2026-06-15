@@ -170,3 +170,33 @@ _word_
 (inline_content
   (underline
     (plain_text)))
+
+==================
+Trailing underscore at end of input is literal text
+==================
+foo_
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Trailing caret at end of input is literal text
+==================
+x^
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Unclosed braced superscript at end of input is literal text
+==================
+x^{bad
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
