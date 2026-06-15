@@ -529,35 +529,35 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
          * contain at least one non-bracket char; bare '<<>>' is not
          * a valid target. */
         if (lexer->lookahead != '<') {
-            if (!want_target) return false;
+            if (!want_target) return orphan_as_text(lexer, valid_symbols);
             /* Consume until '>>' */
             bool body_nonempty = false;
             while (!lexer->eof(lexer)) {
                 int32_t c = lexer->lookahead;
-                if (c == '\n' || c == '[' || c == ']') return false;
+                if (c == '\n' || c == '[' || c == ']') return orphan_as_text(lexer, valid_symbols);
                 if (c == '>') {
                     lexer->advance(lexer, false);
                     if (lexer->lookahead == '>') {
-                        if (!body_nonempty) return false;
+                        if (!body_nonempty) return orphan_as_text(lexer, valid_symbols);
                         lexer->advance(lexer, false);
                         lexer->result_symbol = (TSSymbol)EXT_TARGET_TOKEN;
                         return true;
                     }
-                    return false;
+                    return orphan_as_text(lexer, valid_symbols);
                 }
                 body_nonempty = true;
                 lexer->advance(lexer, false);
             }
-            return false;
+            return orphan_as_text(lexer, valid_symbols);
         }
 
         /* If we're here, lookahead is '<' (third '<' of radio link) */
-        if (!want_link_radio) return false;
+        if (!want_link_radio) return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);  /* third '<' */
         int gt_count = 0;
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
-            if (c == '\n') return false;
+            if (c == '\n') return orphan_as_text(lexer, valid_symbols);
             if (c == '>') {
                 gt_count++;
                 lexer->advance(lexer, false);
@@ -570,27 +570,27 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
                 lexer->advance(lexer, false);
             }
         }
-        return false;
+        return orphan_as_text(lexer, valid_symbols);
     }
 
     /* Diary timestamp: `<%%(SEXP)>` — sexp form per Emacs `org-element`.
      * Captured as a single opaque token; sub-decomposition is deferred. */
     if (lexer->lookahead == '%' && valid_symbols[EXT_TS_DIARY_TOKEN]) {
         lexer->advance(lexer, false);
-        if (lexer->lookahead != '%') return false;
+        if (lexer->lookahead != '%') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
-        if (lexer->lookahead != '(') return false;
+        if (lexer->lookahead != '(') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         int paren_depth = 1;
         while (!lexer->eof(lexer) && paren_depth > 0) {
             int32_t cc = lexer->lookahead;
-            if (cc == '\n') return false;
+            if (cc == '\n') return orphan_as_text(lexer, valid_symbols);
             if (cc == '(') paren_depth++;
             else if (cc == ')') paren_depth--;
             lexer->advance(lexer, false);
         }
-        if (paren_depth != 0) return false;
-        if (lexer->lookahead != '>') return false;
+        if (paren_depth != 0) return orphan_as_text(lexer, valid_symbols);
+        if (lexer->lookahead != '>') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         lexer->mark_end(lexer);
         lexer->result_symbol = (TSSymbol)EXT_TS_DIARY_TOKEN;
@@ -603,23 +603,23 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
         lexer->mark_end(lexer);
         /* Peek/verify YYYY-MM-DD pattern; bytes after mark_end will be re-lexed. */
         for (int i = 0; i < 4; i++) {
-            if (!is_digit(lexer->lookahead)) return false;
+            if (!is_digit(lexer->lookahead)) return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
         }
-        if (lexer->lookahead != '-') return false;
+        if (lexer->lookahead != '-') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         for (int i = 0; i < 2; i++) {
-            if (!is_digit(lexer->lookahead)) return false;
+            if (!is_digit(lexer->lookahead)) return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
         }
-        if (lexer->lookahead != '-') return false;
+        if (lexer->lookahead != '-') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         for (int i = 0; i < 2; i++) {
-            if (!is_digit(lexer->lookahead)) return false;
+            if (!is_digit(lexer->lookahead)) return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
         }
         int32_t after = lexer->lookahead;
-        if (after != '>' && after != ' ') return false;
+        if (after != '>' && after != ' ') return orphan_as_text(lexer, valid_symbols);
         /* Pattern confirmed: token = just '<' (mark_end was called after '<'). */
         s->ts_substate = TS_EXPECT_DATE;
         s->ts_active   = 1;
@@ -634,15 +634,15 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             lexer->advance(lexer, false);
             got_proto = true;
         }
-        if (!got_proto || lexer->lookahead != ':') return false;
+        if (!got_proto || lexer->lookahead != ':') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
-        if (lexer->lookahead != '/') return false;
+        if (lexer->lookahead != '/') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
-        if (lexer->lookahead != '/') return false;
+        if (lexer->lookahead != '/') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
-            if (c == '\n') return false;
+            if (c == '\n') return orphan_as_text(lexer, valid_symbols);
             if (c == '>') {
                 lexer->advance(lexer, false);
                 lexer->result_symbol = (TSSymbol)EXT_LINK_ANGLE_TOKEN;
@@ -650,10 +650,12 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             }
             lexer->advance(lexer, false);
         }
-        return false;
+        return orphan_as_text(lexer, valid_symbols);
     }
 
-    return false;
+    /* No `<` construct matched.  A lone trailing `<` at end of input would
+     * be orphaned (the bracket was consumed) — emit it as literal text. */
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 /* Called when lookahead is '['. Advances past '[', then dispatches. */
@@ -708,7 +710,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         int rbracket_count = 0;
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
-            if (c == '\n') return false;
+            if (c == '\n') return orphan_as_text(lexer, valid_symbols);
             if (c == ']') {
                 rbracket_count++;
                 lexer->advance(lexer, false);
@@ -724,7 +726,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
                 lexer->advance(lexer, false);
             }
         }
-        return false;
+        return orphan_as_text(lexer, valid_symbols);
     }
 
     /* Statistics cookie with no leading digits: '[%]' or '[/digits]' */
@@ -785,23 +787,23 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         if (want_ts_inactive && digit_count == 4 && after_digits == '-') {
             lexer->advance(lexer, false);  /* '-' after YYYY */
             for (int i = 0; i < 2; i++) {
-                if (!is_digit(lexer->lookahead)) return false;
+                if (!is_digit(lexer->lookahead)) return orphan_as_text(lexer, valid_symbols);
                 lexer->advance(lexer, false);
             }
-            if (lexer->lookahead != '-') return false;
+            if (lexer->lookahead != '-') return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
             for (int i = 0; i < 2; i++) {
-                if (!is_digit(lexer->lookahead)) return false;
+                if (!is_digit(lexer->lookahead)) return orphan_as_text(lexer, valid_symbols);
                 lexer->advance(lexer, false);
             }
             int32_t after = lexer->lookahead;
-            if (after != ']' && after != ' ') return false;
+            if (after != ']' && after != ' ') return orphan_as_text(lexer, valid_symbols);
             s->ts_substate = TS_EXPECT_DATE;
             s->ts_active   = 0;
             lexer->result_symbol = (TSSymbol)EXT_TS_OPEN_INACTIVE;
             return true;
         }
-        return false;
+        return orphan_as_text(lexer, valid_symbols);
     }
 
     /* Citation: emit `_citation_open` for "[cite" and switch the scanner
@@ -810,13 +812,22 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
     if (lexer->lookahead == 'c' && valid_symbols[EXT_CITATION_OPEN]) {
         static const char kCite[] = "cite";
         for (int i = 0; i < 4; i++) {
-            if (lexer->lookahead != (int32_t)kCite[i]) return false;
+            if (lexer->lookahead != (int32_t)kCite[i]) return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
         }
-        lexer->mark_end(lexer);
-        s->citation_state = 1;
-        lexer->result_symbol = (TSSymbol)EXT_CITATION_OPEN;
-        return true;
+        lexer->mark_end(lexer);  /* _citation_open covers `[cite` */
+        /* Validate a closing `]` exists before end-of-line before
+         * committing; otherwise `[cite…` is literal text, not a citation
+         * (the advances here are re-lexed by the citation sub-tokenizer). */
+        while (!lexer->eof(lexer) && lexer->lookahead != '\n') {
+            if (lexer->lookahead == ']') {
+                s->citation_state = 1;
+                lexer->result_symbol = (TSSymbol)EXT_CITATION_OPEN;
+                return true;
+            }
+            lexer->advance(lexer, false);
+        }
+        return orphan_as_text(lexer, valid_symbols);
     }
     /* Backwards-compat: still detect a complete `[cite…]` as a single
      * opaque token if EXT_CITATION_OPEN isn't valid (no decomposition
@@ -825,18 +836,18 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
     if (lexer->lookahead == 'c' && want_citation) {
         static const char kCite[] = "cite";
         for (int i = 0; i < 4; i++) {
-            if (lexer->lookahead != (int32_t)kCite[i]) return false;
+            if (lexer->lookahead != (int32_t)kCite[i]) return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
         }
         if (lexer->lookahead == '/') {
             while (!lexer->eof(lexer) && lexer->lookahead != ':' && lexer->lookahead != '\n')
                 lexer->advance(lexer, false);
         }
-        if (lexer->lookahead != ':') return false;
+        if (lexer->lookahead != ':') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
-            if (c == '\n') return false;
+            if (c == '\n') return orphan_as_text(lexer, valid_symbols);
             if (c == ']') {
                 lexer->advance(lexer, false);
                 lexer->result_symbol = (TSSymbol)EXT_CITATION_TOKEN;
@@ -844,14 +855,14 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
             }
             lexer->advance(lexer, false);
         }
-        return false;
+        return orphan_as_text(lexer, valid_symbols);
     }
 
     /* Footnote ref: '[fn:' */
     if (lexer->lookahead == 'f' && want_footnote_ref) {
         static const char kFn[] = "fn:";
         for (int i = 0; i < 3; i++) {
-            if (lexer->lookahead != (int32_t)kFn[i]) return false;
+            if (lexer->lookahead != (int32_t)kFn[i]) return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
         }
         /* Cover only `[fn:` so the JS rule can consume the label and
@@ -860,7 +871,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         /* consume until ']' to validate */
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
-            if (c == '\n') return false;
+            if (c == '\n') return orphan_as_text(lexer, valid_symbols);
             if (c == ']') {
                 lexer->advance(lexer, false);
                 lexer->result_symbol = (TSSymbol)EXT_FOOTNOTE_REF_TOKEN;
@@ -868,10 +879,12 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
             }
             lexer->advance(lexer, false);
         }
-        return false;
+        return orphan_as_text(lexer, valid_symbols);
     }
 
-    return false;
+    /* No `[` construct matched.  A lone trailing `[` at end of input would
+     * be orphaned (the bracket was consumed) — emit it as literal text. */
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 static bool try_export_snippet(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
@@ -1193,9 +1206,9 @@ static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols)
     if (!valid_symbols[EXT_MACRO_TOKEN]) return false;
     if (lexer->lookahead != '{') return false;
     lexer->advance(lexer, false);
-    if (lexer->lookahead != '{') return false;
+    if (lexer->lookahead != '{') return orphan_as_text(lexer, valid_symbols);
     lexer->advance(lexer, false);
-    if (lexer->lookahead != '{') return false;
+    if (lexer->lookahead != '{') return orphan_as_text(lexer, valid_symbols);
     lexer->advance(lexer, false);
     /* Cover only `{{{` so JS rules can decompose name + args + `}}}`. */
     lexer->mark_end(lexer);
@@ -1215,7 +1228,7 @@ static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols)
             lexer->advance(lexer, false);
         }
     }
-    return false;
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 /* --- Timestamp field handlers ------------------------------------------- */
