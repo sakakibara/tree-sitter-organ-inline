@@ -218,6 +218,22 @@ static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
     return PT_RUN_NONE;
 }
 
+/* A marker (`=`, `~`, `$`, `_`, `^`, ...) has been consumed while probing
+ * for a construct that turned out not to match, and input has now ended.
+ * The consumed chars would be orphaned — the plain_text fallback has
+ * nothing left to consume — so emit them as literal text rather than
+ * failing the scan, which would otherwise ERROR on common text like a
+ * trailing `=`/`$` (`price $5`) or `snake_case_`.  Only fires at EOF; off
+ * EOF it returns false so the normal plain_text fallback still runs. */
+static bool orphan_as_text(TSLexer *lexer, const bool *valid_symbols) {
+    if (lexer->eof(lexer) && valid_symbols[EXT_PLAIN_TEXT_TOKEN]) {
+        lexer->mark_end(lexer);
+        lexer->result_symbol = (TSSymbol)EXT_PLAIN_TEXT_TOKEN;
+        return true;
+    }
+    return false;
+}
+
 static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     (void)s;
     if (!valid_symbols[EXT_VERBATIM_TOKEN]) return false;
@@ -228,7 +244,7 @@ static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbo
         int32_t c = lexer->lookahead;
         if (c == '=') {
             lexer->advance(lexer, false);
-            if (!consumed) return false;
+            if (!consumed) return orphan_as_text(lexer, valid_symbols);
             lexer->result_symbol = (TSSymbol)EXT_VERBATIM_TOKEN;
             return true;
         }
@@ -236,7 +252,7 @@ static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbo
         lexer->advance(lexer, false);
         consumed = true;
     }
-    return false;
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
@@ -249,7 +265,7 @@ static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) 
         int32_t c = lexer->lookahead;
         if (c == '~') {
             lexer->advance(lexer, false);
-            if (!consumed) return false;
+            if (!consumed) return orphan_as_text(lexer, valid_symbols);
             lexer->result_symbol = (TSSymbol)EXT_CODE_TOKEN;
             return true;
         }
@@ -257,7 +273,7 @@ static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) 
         lexer->advance(lexer, false);
         consumed = true;
     }
-    return false;
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 /* Consume a plain-link path, per Emacs `org-link-plain-re`: stop at
@@ -1039,7 +1055,7 @@ static bool try_latex_dollar(InlineState *s, TSLexer *lexer, const bool *valid_s
                 lexer->advance(lexer, false);
             }
         }
-        return false;
+        return orphan_as_text(lexer, valid_symbols);
     }
     /* $x$ inline: consume until '$' (no newline) */
     bool consumed = false;
@@ -1047,7 +1063,7 @@ static bool try_latex_dollar(InlineState *s, TSLexer *lexer, const bool *valid_s
         int32_t c = lexer->lookahead;
         if (c == '\n') return false;
         if (c == '$') {
-            if (!consumed) return false;
+            if (!consumed) return orphan_as_text(lexer, valid_symbols);
             lexer->advance(lexer, false);
             lexer->result_symbol = (TSSymbol)EXT_LATEX_FRAGMENT_TOKEN;
             return true;
@@ -1055,7 +1071,7 @@ static bool try_latex_dollar(InlineState *s, TSLexer *lexer, const bool *valid_s
         lexer->advance(lexer, false);
         consumed = true;
     }
-    return false;
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 /* Inline babel call: call_name[(header)](args)[results] */
@@ -1130,20 +1146,6 @@ static bool scan_script_body(TSLexer *lexer) {
     return true;
 }
 
-/* When `_`/`^` has been consumed but no valid script body follows AND
- * input has ended, the marker would be orphaned — the plain_text
- * fallback has nothing left to consume — so emit it (and any chars
- * consumed while probing) as literal text rather than failing the scan,
- * which would otherwise ERROR on a trailing `_` (`snake_case_`). */
-static bool script_marker_as_text(TSLexer *lexer, const bool *valid_symbols) {
-    if (lexer->eof(lexer) && valid_symbols[EXT_PLAIN_TEXT_TOKEN]) {
-        lexer->mark_end(lexer);
-        lexer->result_symbol = (TSSymbol)EXT_PLAIN_TEXT_TOKEN;
-        return true;
-    }
-    return false;
-}
-
 static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     (void)s;
     if (!valid_symbols[EXT_SUBSCRIPT_TOKEN]) return false;
@@ -1153,7 +1155,7 @@ static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symb
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
             lexer->advance(lexer, false);
-        if (lexer->lookahead != '}') return script_marker_as_text(lexer, valid_symbols);
+        if (lexer->lookahead != '}') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
         return true;
@@ -1162,7 +1164,7 @@ static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symb
         lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
         return true;
     }
-    return script_marker_as_text(lexer, valid_symbols);
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
@@ -1174,7 +1176,7 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
         lexer->advance(lexer, false);
         while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
             lexer->advance(lexer, false);
-        if (lexer->lookahead != '}') return script_marker_as_text(lexer, valid_symbols);
+        if (lexer->lookahead != '}') return orphan_as_text(lexer, valid_symbols);
         lexer->advance(lexer, false);
         lexer->result_symbol = (TSSymbol)EXT_SUPERSCRIPT_TOKEN;
         return true;
@@ -1183,7 +1185,7 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
         lexer->result_symbol = (TSSymbol)EXT_SUPERSCRIPT_TOKEN;
         return true;
     }
-    return script_marker_as_text(lexer, valid_symbols);
+    return orphan_as_text(lexer, valid_symbols);
 }
 
 static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {

@@ -108,3 +108,32 @@ text ~code~
 (inline_content
   (plain_text)
   (code))
+
+==================
+Trailing dollar at end of input is literal
+==================
+price $5
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Unclosed verbatim at end of input is literal
+==================
+=foo
+---
+
+(inline_content
+  (plain_text))
+
+==================
+Trailing code marker at end of input is literal
+==================
+foo~
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
