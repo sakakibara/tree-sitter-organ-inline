@@ -21,6 +21,8 @@ verbatim-char
 code-char
 plain-char
 plain-url-char
+plain-url-path
+nonslash-protocol
 target-char
 target-escape
 desc-char

@@ -87,10 +87,18 @@ target-escape    =  "\\" %x5D                          ; \] inside target
 link-description =  1*(desc-char / target-escape)
 desc-char        =  %x20-5C / %x5E-7E / %x80-FF
 
-link-plain       =  link-protocol "://" 1*plain-url-char
-link-protocol    =  "http" / "https" / "ftp" / "mailto" / "doi" / "id"
-                    / 1*ALPHA                          ; user-defined link types
-plain-url-char   =  %x21-3B / %x3D / %x3F-7E / %x80-FF
+; Two forms, matching Emacs `org-link-plain-re`:
+;   any scheme with `://`, or a registered scheme without `//`.
+link-plain        =  link-protocol "://" plain-url-path
+                  /  nonslash-protocol ":" plain-url-path
+link-protocol     =  "http" / "https" / "ftp" / "mailto" / "doi" / "id"
+                     / 1*ALPHA                          ; user-defined link types
+nonslash-protocol =  "mailto" / "doi" / "id" / "news"
+                  /  "file" / "info" / "help" / "elisp"  ; types used without `//`
+; The path allows balanced parens and is trimmed of trailing punctuation
+; (the last char must not be punctuation), per `org-link-plain-re`.
+plain-url-path    =  1*plain-url-char
+plain-url-char    =  %x21-3B / %x3D / %x3F-7E / %x80-FF
 link-angle       =  "<" link-protocol "://" 1*angle-char ">"
 angle-char       =  %x20-3D / %x3F-7E / %x80-FF        ; any byte except `>`
 link-radio       =  "<<<" 1*non-bracket ">>>"

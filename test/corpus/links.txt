@@ -73,7 +73,7 @@ see https://example.com
     (link_target)))
 
 ==================
-Plain link: after open paren
+Plain link: after open paren, trailing paren trimmed
 ==================
 (https://example.com)
 ---
@@ -81,7 +81,52 @@ Plain link: after open paren
 (inline_content
   (plain_text)
   (link_plain
+    (link_target))
+  (plain_text))
+
+==================
+Plain link: trailing sentence punctuation trimmed
+==================
+see https://example.com.
+---
+
+(inline_content
+  (plain_text)
+  (link_plain
+    (link_target))
+  (plain_text))
+
+==================
+Plain link: balanced parens kept
+==================
+https://en.wikipedia.org/wiki/Foo_(bar)
+---
+
+(inline_content
+  (link_plain
     (link_target)))
+
+==================
+Plain link: mailto without slashes
+==================
+mailto:user@example.com
+---
+
+(inline_content
+  (link_plain
+    (link_target)))
+
+==================
+Plain link: doi mid-text
+==================
+see doi:10.1/x here
+---
+
+(inline_content
+  (plain_text)
+  (link_plain
+    (link_target))
+  (plain_text))
 
 ==================
 Plain link: inside a sentence

@@ -164,14 +164,32 @@ typedef enum { PT_RUN_NONE, PT_RUN_YIELD } PtRunResult;
  * the construct.  On PT_RUN_NONE the run is ordinary text: the lexer has
  * advanced across it (committed to the current plain_text token) and
  * prev_char has been updated; the caller continues scanning. */
+/* Registered Org link types that form a plain link WITHOUT `://`
+ * (Emacs `org-link-plain-re` matches `<type>:<path>` for these).  Any
+ * other protocol must use the `://` form.  None begin with `s`/`c`, so
+ * they never collide with the inline-src / babel-call dispatch. */
+static const char *const kNonSlashProtocols[] = {
+    "mailto", "doi", "id", "news", "file", "info", "help", "elisp",
+};
+
+static bool proto_known_nonslash(const char *p, int n) {
+    for (size_t i = 0; i < sizeof(kNonSlashProtocols) / sizeof(*kNonSlashProtocols); i++) {
+        const char *t = kNonSlashProtocols[i];
+        int j = 0;
+        while (j < n && t[j] && t[j] == p[j]) j++;
+        if (j == n && t[j] == '\0') return true;
+    }
+    return false;
+}
+
 static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
                                            const bool *valid_symbols,
                                            bool allow_link) {
-    char buf[5];
+    char buf[8];
     int n = 0;
     uint8_t last = 0;
     while (is_alpha(lexer->lookahead)) {
-        if (n < (int)sizeof(buf) - 1) buf[n] = (char)lexer->lookahead;
+        if (n < (int)sizeof(buf)) buf[n] = (char)lexer->lookahead;
         n++;
         last = (uint8_t)(lexer->lookahead & 0xFF);
         lexer->advance(lexer, false);
@@ -183,7 +201,10 @@ static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
         if (lexer->lookahead == '/') {
             lexer->advance(lexer, false);
             last = '/';
-            if (lexer->lookahead == '/') return PT_RUN_YIELD;
+            if (lexer->lookahead == '/') return PT_RUN_YIELD;   /* proto:// */
+            if (proto_known_nonslash(buf, n)) return PT_RUN_YIELD; /* file:/p */
+        } else if (proto_known_nonslash(buf, n)) {
+            return PT_RUN_YIELD;                                 /* mailto:x */
         }
     } else if (term == '_') {
         if (valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]
@@ -239,10 +260,49 @@ static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) 
     return false;
 }
 
+/* Consume a plain-link path, per Emacs `org-link-plain-re`: stop at
+ * whitespace / `<` / `>` / `[` / `]`; allow balanced parens; and require
+ * the path to END in a non-punctuation char (mark_end trails the last
+ * such char so trailing `.`/`,`/`)` etc. are excluded).  Returns true
+ * iff at least one valid final char was consumed. */
+static bool scan_plain_url_path(TSLexer *lexer) {
+    int paren = 0;
+    bool valid_final = false;
+    while (!lexer->eof(lexer)) {
+        int32_t c = lexer->lookahead;
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r'
+            || c == '<' || c == '>' || c == '[' || c == ']') break;
+        if (c == '(') {
+            lexer->advance(lexer, false);
+            paren++;
+            continue;
+        }
+        if (c == ')') {
+            if (paren == 0) break;       /* unbalanced close ends the path */
+            lexer->advance(lexer, false);
+            paren--;
+            lexer->mark_end(lexer);      /* a balanced group is a valid final */
+            valid_final = true;
+            continue;
+        }
+        if (c == '.' || c == ',' || c == ';' || c == ':' || c == '!'
+            || c == '?' || c == '\'' || c == '"') {
+            lexer->advance(lexer, false);  /* punctuation: not a valid final */
+            continue;
+        }
+        lexer->advance(lexer, false);
+        lexer->mark_end(lexer);
+        valid_final = true;
+    }
+    return valid_final;
+}
+
 static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[EXT_LINK_PLAIN_TOKEN]) return false;
     lexer->mark_end(lexer);
     bool got_proto = false;
+    char proto[16];
+    int  plen = 0;
     while (!lexer->eof(lexer) &&
            ((lexer->lookahead >= 'a' && lexer->lookahead <= 'z') ||
             (lexer->lookahead >= 'A' && lexer->lookahead <= 'Z'))) {
@@ -268,6 +328,7 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
                 lexer->result_symbol = (TSSymbol)EXT_PLAIN_TEXT_TOKEN;
                 return true;
             }
+            if (plen < (int)sizeof(proto)) proto[plen++] = 's';
             got_proto = true;
             continue;
         }
@@ -290,9 +351,11 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
                 lexer->result_symbol = (TSSymbol)EXT_PLAIN_TEXT_TOKEN;
                 return true;
             }
+            if (plen < (int)sizeof(proto)) proto[plen++] = 'c';
             got_proto = true;
             continue;
         }
+        if (plen < (int)sizeof(proto)) proto[plen++] = (char)lexer->lookahead;
         s->prev_char = (uint8_t)(lexer->lookahead & 0xFF);
         lexer->advance(lexer, false);
         got_proto = true;
@@ -301,24 +364,20 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
     if (lexer->lookahead == ':') {
         lexer->advance(lexer, false);
         s->prev_char = ':';
-        if (lexer->lookahead == '/') {
+        /* A plain link is either `<proto>://<path>` (any protocol) or a
+         * registered `<proto>:<path>` type that omits the `//`. */
+        bool is_link = proto_known_nonslash(proto, plen);
+        if (!is_link && lexer->lookahead == '/') {
             lexer->advance(lexer, false);
             s->prev_char = '/';
             if (lexer->lookahead == '/') {
                 lexer->advance(lexer, false);
-                bool consumed = false;
-                while (!lexer->eof(lexer)) {
-                    int32_t c = lexer->lookahead;
-                    if (c == ' ' || c == '\t' || c == '\n' || c == ']' || c == '>') break;
-                    lexer->advance(lexer, false);
-                    consumed = true;
-                }
-                if (consumed) {
-                    lexer->mark_end(lexer);
-                    lexer->result_symbol = (TSSymbol)EXT_LINK_PLAIN_TOKEN;
-                    return true;
-                }
+                is_link = true;
             }
+        }
+        if (is_link && scan_plain_url_path(lexer)) {
+            lexer->result_symbol = (TSSymbol)EXT_LINK_PLAIN_TOKEN;
+            return true;
         }
     }
     if (!valid_symbols[EXT_PLAIN_TEXT_TOKEN]) return false;

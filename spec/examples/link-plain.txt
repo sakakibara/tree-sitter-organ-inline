@@ -1,7 +1,6 @@
-# Plain link: `<scheme>://<path>` -- no `[[...]]` or `<...>` wrapper.
-# Per spec/org-inline.abnf: link-plain = link-protocol "://" 1*plain-url-char.
-# Schemes WITHOUT `://` (mailto:, doi:) are not link_plain in the
-# grammar; they're matched as plain-text or via other paths.
+# Plain link: `<scheme>://<path>`, or a registered scheme without `//`
+# (mailto:, doi:, ...) -- no `[[...]]` or `<...>` wrapper.
+# Per spec/org-inline.abnf: link-plain matches Emacs `org-link-plain-re`.
 
 + http://example.com
 + https://example.com/path
@@ -11,10 +10,14 @@
 # only at the start of the inline content.
 + see https://example.com
 + (https://example.com)
+# Registered schemes without `://`.
++ mailto:user@example.com
++ doi:10.1000/xyz
++ news:comp.lang.c
 
 # Bare word.
 - example
-# Scheme without `://`.
-- mailto:user@example.com
+# Unregistered scheme without `://`.
+- note:see this
 # Relative path.
 - ./local/file.txt
