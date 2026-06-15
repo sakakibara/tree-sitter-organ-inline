@@ -139,6 +139,64 @@ static bool is_alpha(int32_t c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
 
+/* Emacs `\<` word-boundary rule for constructs that begin with an alpha
+ * run (plain links, inline src, babel calls): the run only starts a
+ * construct when the byte before it is not a word constituent.  BOL
+ * (prev == 0) qualifies; alnum and `_` do not (so `xhttps://y` is one
+ * word, not text + `https://y`). */
+static bool word_boundary_pre(uint8_t prev) {
+    return prev == 0 || !(is_alpha(prev) || is_digit(prev) || prev == '_');
+}
+
+typedef enum { PT_RUN_NONE, PT_RUN_YIELD } PtRunResult;
+
+/* Called from a plain_text loop when lookahead is the first char of a
+ * lowercase-alpha run at a word boundary (caller has verified the
+ * pre-char with word_boundary_pre and called mark_end at this position).
+ * Scans the contiguous alpha run and inspects the terminator to decide
+ * whether it begins a construct that must dispatch on its own:
+ *   - `proto://`  -> plain link (only when allow_link; matches the
+ *                    span_depth==0 gate on try_link_plain dispatch)
+ *   - `src_`      -> inline src block (when its symbol is valid)
+ *   - `call_`     -> inline babel call (when its symbol is valid)
+ * On PT_RUN_YIELD the caller emits the accumulated plain_text (ending at
+ * the mark_end set before the run) so the next scan re-lexes the run as
+ * the construct.  On PT_RUN_NONE the run is ordinary text: the lexer has
+ * advanced across it (committed to the current plain_text token) and
+ * prev_char has been updated; the caller continues scanning. */
+static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
+                                           const bool *valid_symbols,
+                                           bool allow_link) {
+    char buf[5];
+    int n = 0;
+    uint8_t last = 0;
+    while (is_alpha(lexer->lookahead)) {
+        if (n < (int)sizeof(buf) - 1) buf[n] = (char)lexer->lookahead;
+        n++;
+        last = (uint8_t)(lexer->lookahead & 0xFF);
+        lexer->advance(lexer, false);
+    }
+    int32_t term = lexer->lookahead;
+    if (term == ':' && allow_link) {
+        lexer->advance(lexer, false);
+        last = ':';
+        if (lexer->lookahead == '/') {
+            lexer->advance(lexer, false);
+            last = '/';
+            if (lexer->lookahead == '/') return PT_RUN_YIELD;
+        }
+    } else if (term == '_') {
+        if (valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]
+            && n == 3 && buf[0] == 's' && buf[1] == 'r' && buf[2] == 'c')
+            return PT_RUN_YIELD;
+        if (valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN]
+            && n == 4 && buf[0] == 'c' && buf[1] == 'a' && buf[2] == 'l' && buf[3] == 'l')
+            return PT_RUN_YIELD;
+    }
+    s->prev_char = last;
+    return PT_RUN_NONE;
+}
+
 static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     (void)s;
     if (!valid_symbols[EXT_VERBATIM_TOKEN]) return false;
@@ -242,8 +300,10 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
     if (!got_proto) return false;
     if (lexer->lookahead == ':') {
         lexer->advance(lexer, false);
+        s->prev_char = ':';
         if (lexer->lookahead == '/') {
             lexer->advance(lexer, false);
+            s->prev_char = '/';
             if (lexer->lookahead == '/') {
                 lexer->advance(lexer, false);
                 bool consumed = false;
@@ -264,6 +324,19 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
     if (!valid_symbols[EXT_PLAIN_TEXT_TOKEN]) return false;
     while (!lexer->eof(lexer)) {
         int32_t c = lexer->lookahead;
+        /* Yield before a `proto://` / `src_` / `call_` that begins at a
+         * word boundary, so the next scan dispatches the construct
+         * instead of swallowing it as plain text.  try_link_plain is
+         * only dispatched at span_depth==0, so link detection here is
+         * always allowed. */
+        if (c >= 'a' && c <= 'z' && word_boundary_pre(s->prev_char)) {
+            lexer->mark_end(lexer);
+            if (scan_boundary_alpha_run(s, lexer, valid_symbols, true) == PT_RUN_YIELD) {
+                lexer->result_symbol = (TSSymbol)EXT_PLAIN_TEXT_TOKEN;
+                return true;
+            }
+            continue;
+        }
         if (c == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_TOKEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN])) break;
         if (c == '{' && valid_symbols[EXT_MACRO_TOKEN]) break;
         if (c == '@' && valid_symbols[EXT_EXPORT_SNIPPET_TOKEN]) break;
@@ -1506,6 +1579,19 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
     bool consumed = false;
     while (!lexer->eof(lexer)) {
         int32_t cur = lexer->lookahead;
+        /* Yield before a `proto://` / `src_` / `call_` at a word boundary
+         * so the next scan dispatches the construct.  Plain links are
+         * only dispatched at span_depth==0; inside a span we let the run
+         * stay as plain text (consistent with try_link_plain's gate). */
+        if (consumed && cur >= 'a' && cur <= 'z' && word_boundary_pre(s->prev_char)) {
+            lexer->mark_end(lexer);
+            if (scan_boundary_alpha_run(s, lexer, valid_symbols,
+                                        s->span_depth == 0) == PT_RUN_YIELD) {
+                lexer->result_symbol = (TSSymbol)EXT_PLAIN_TEXT_TOKEN;
+                return true;
+            }
+            continue;
+        }
         if (cur == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_TOKEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN]) && consumed) break;
         if (cur == '{' && valid_symbols[EXT_MACRO_TOKEN] && consumed) break;
         if (cur == '@' && valid_symbols[EXT_EXPORT_SNIPPET_TOKEN] && consumed) break;

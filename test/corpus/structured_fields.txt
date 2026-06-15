@@ -34,7 +34,8 @@ visit https://example.com today
 
 (inline_content
   (plain_text)
-  (italic)
+  (link_plain
+    (link_target))
   (plain_text))
 
 ==================

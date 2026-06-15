@@ -7,6 +7,10 @@
 + https://example.com/path
 + ftp://files.example.org
 + https://example.com/a/b?c=d
+# Mid-text: a plain link is recognized after any non-word char, not
+# only at the start of the inline content.
++ see https://example.com
++ (https://example.com)
 
 # Bare word.
 - example

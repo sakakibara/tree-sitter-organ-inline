@@ -50,3 +50,56 @@ hello [[a]] world
   (link_regular
     (link_target))
   (plain_text))
+
+==================
+Plain link: start of content
+==================
+https://example.com
+---
+
+(inline_content
+  (link_plain
+    (link_target)))
+
+==================
+Plain link: after space
+==================
+see https://example.com
+---
+
+(inline_content
+  (plain_text)
+  (link_plain
+    (link_target)))
+
+==================
+Plain link: after open paren
+==================
+(https://example.com)
+---
+
+(inline_content
+  (plain_text)
+  (link_plain
+    (link_target)))
+
+==================
+Plain link: inside a sentence
+==================
+visit https://example.com today
+---
+
+(inline_content
+  (plain_text)
+  (link_plain
+    (link_target))
+  (plain_text))
+
+==================
+Plain link: non-link colon text not matched
+==================
+note: see this
+---
+
+(inline_content
+  (plain_text))
