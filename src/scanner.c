@@ -1050,14 +1050,23 @@ static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symb
     if (!valid_symbols[EXT_SUBSCRIPT_TOKEN]) return false;
     if (lexer->lookahead != '_') return false;
     lexer->advance(lexer, false);
-    if (lexer->lookahead != '{') return false;
-    lexer->advance(lexer, false);
-    while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
+    int32_t c = lexer->lookahead;
+    if (c == '{') {
         lexer->advance(lexer, false);
-    if (lexer->lookahead != '}') return false;
-    lexer->advance(lexer, false);
-    lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
-    return true;
+        while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
+            lexer->advance(lexer, false);
+        if (lexer->lookahead != '}') return false;
+        lexer->advance(lexer, false);
+        lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
+        return true;
+    }
+    if (is_alpha(c) || is_digit(c)) {
+        while (!lexer->eof(lexer) && (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)))
+            lexer->advance(lexer, false);
+        lexer->result_symbol = (TSSymbol)EXT_SUBSCRIPT_TOKEN;
+        return true;
+    }
+    return false;
 }
 
 static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {

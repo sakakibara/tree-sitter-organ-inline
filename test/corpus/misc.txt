@@ -51,3 +51,52 @@ _{abc}
 
 (inline_content
   (subscript))
+
+==================
+Subscript standalone
+==================
+_2
+---
+
+(inline_content
+  (subscript))
+
+==================
+Subscript non-braced after letter
+==================
+x_2
+---
+
+(inline_content
+  (plain_text)
+  (subscript))
+
+==================
+Subscript non-braced letter body
+==================
+x_i
+---
+
+(inline_content
+  (plain_text)
+  (subscript))
+
+==================
+Subscript non-braced greedy alnum run
+==================
+H_2O
+---
+
+(inline_content
+  (plain_text)
+  (subscript))
+
+==================
+Subscript not opened by underscore before space
+==================
+a_ b
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
