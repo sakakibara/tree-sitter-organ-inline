@@ -99,6 +99,7 @@ a_ b
 
 (inline_content
   (plain_text)
+  (plain_text)
   (plain_text))
 
 ==================
@@ -198,5 +199,7 @@ x^{bad
 ---
 
 (inline_content
+  (plain_text)
+  (plain_text)
   (plain_text)
   (plain_text))

@@ -117,6 +117,7 @@ price $5
 
 (inline_content
   (plain_text)
+  (plain_text)
   (plain_text))
 
 ==================
@@ -126,6 +127,7 @@ Unclosed verbatim at end of input is literal
 ---
 
 (inline_content
+  (plain_text)
   (plain_text))
 
 ==================
@@ -156,6 +158,7 @@ a <b
 
 (inline_content
   (plain_text)
+  (plain_text)
   (plain_text))
 
 ==================
@@ -165,6 +168,9 @@ Unclosed citation at end of input is literal
 ---
 
 (inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
   (plain_text))
 
 ==================
@@ -174,4 +180,89 @@ Unclosed regular link at end of input is literal
 ---
 
 (inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Failed verbatim probe does not swallow a code span
+==================
+x = 1 and ~y~ end
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (code)
+  (plain_text))
+
+==================
+Failed code probe does not swallow a verbatim span
+==================
+x ~ 1 and =y= end
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (verbatim)
+  (plain_text))
+
+==================
+Failed dollar probe does not swallow a code span
+==================
+a $b ~c~ d
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (code)
+  (plain_text))
+
+==================
+Bold inside plain brackets survives
+==================
+[*bold*]
+---
+
+(inline_content
+  (plain_text)
+  (bold
+    (plain_text))
+  (plain_text))
+
+==================
+Bold after a stray angle bracket survives
+==================
+<*x* y
+---
+
+(inline_content
+  (plain_text)
+  (bold
+    (plain_text))
+  (plain_text))
+
+==================
+Trailing backslash at end of input is literal
+==================
+end\
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Unclosed export snippet at end of input is literal
+==================
+@@html:x
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
   (plain_text))
