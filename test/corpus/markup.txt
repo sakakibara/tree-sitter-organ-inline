@@ -105,6 +105,7 @@ Verbatim after plain text
 ==================
 text ~code~
 ---
+
 (inline_content
   (plain_text)
   (code))
@@ -287,4 +288,27 @@ s=y= z
 (inline_content
   (plain_text)
   (verbatim)
+  (plain_text))
+
+==================
+Non-ASCII char before marker does not open bold
+==================
+†*bold* x
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Marker right after a code span does not open bold
+==================
+(~x~*b* y)
+---
+
+(inline_content
+  (plain_text)
+  (code)
+  (plain_text)
   (plain_text))
