@@ -47,6 +47,7 @@ see <https://example.com> please
 
 (inline_content
   (plain_text)
+  (plain_text)
   (link_angle
     (link_target))
   (plain_text))

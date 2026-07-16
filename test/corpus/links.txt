@@ -69,6 +69,7 @@ see https://example.com
 
 (inline_content
   (plain_text)
+  (plain_text)
   (link_plain
     (link_target)))
 
@@ -91,6 +92,7 @@ see https://example.com.
 ---
 
 (inline_content
+  (plain_text)
   (plain_text)
   (link_plain
     (link_target))
@@ -123,6 +125,7 @@ see doi:10.1/x here
 ---
 
 (inline_content
+  (plain_text)
   (plain_text)
   (link_plain
     (link_target))

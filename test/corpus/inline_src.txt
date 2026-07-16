@@ -29,6 +29,7 @@ call src_emacs-lisp{(+ 1 2)} done
 
 (inline_content
   (plain_text)
+  (plain_text)
   (inline_src_block
     (inline_src_language)
     (inline_src_body))

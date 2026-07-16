@@ -875,12 +875,15 @@ static bool try_inline_src_block(InlineState *s, TSLexer *lexer, const bool *val
     if (!valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]) return false;
     if (lexer->lookahead != 's') return false;
     static const char kSrc[] = "src_";
-    for (int i = 0; i < 4; i++) {
-        if (lexer->lookahead != (int32_t)kSrc[i]) return false;
+    lexer->advance(lexer, false);
+    lexer->mark_end(lexer);
+    for (int i = 1; i < 4; i++) {
+        if (lexer->lookahead != (int32_t)kSrc[i])
+            return emit_pending_as_text(s, lexer, valid_symbols, kSrc[i - 1]);
         lexer->advance(lexer, false);
+        lexer->mark_end(lexer);
     }
     /* Cover only `src_` so JS rules can consume language + args + body. */
-    lexer->mark_end(lexer);
     /* consume language name: 1+ (ALPHA / DIGIT / '_' / '-') */
     if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '_');
     while (!lexer->eof(lexer) &&
@@ -1048,12 +1051,16 @@ static bool try_inline_babel_call(InlineState *s, TSLexer *lexer, const bool *va
     if (!valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN]) return false;
     /* 'call_' prefix */
     static const char kCall[] = "call_";
-    for (int i = 0; i < 5; i++) {
-        if (lexer->lookahead != (int32_t)kCall[i]) return false;
+    if (lexer->lookahead != (int32_t)kCall[0]) return false;
+    lexer->advance(lexer, false);
+    lexer->mark_end(lexer);
+    for (int i = 1; i < 5; i++) {
+        if (lexer->lookahead != (int32_t)kCall[i])
+            return emit_pending_as_text(s, lexer, valid_symbols, kCall[i - 1]);
         lexer->advance(lexer, false);
+        lexer->mark_end(lexer);
     }
     /* Cover only `call_` so JS rules consume name + args + result. */
-    lexer->mark_end(lexer);
     /* name: 1+(ALPHA/DIGIT/'_'/'-') */
     if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '_');
     while (!lexer->eof(lexer) &&

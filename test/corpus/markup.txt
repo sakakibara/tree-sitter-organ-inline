@@ -266,3 +266,25 @@ Unclosed export snippet at end of input is literal
   (plain_text)
   (plain_text)
   (plain_text))
+
+==================
+Failed babel-call prefix probe does not swallow a code span
+==================
+c~x~ y
+---
+
+(inline_content
+  (plain_text)
+  (code)
+  (plain_text))
+
+==================
+Failed inline-src prefix probe does not swallow a verbatim span
+==================
+s=y= z
+---
+
+(inline_content
+  (plain_text)
+  (verbatim)
+  (plain_text))
