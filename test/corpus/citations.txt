@@ -46,3 +46,14 @@ Citation with multiple references
       (citation_key))
     (citation_reference
       (citation_key))))
+
+==================
+Citation without a reference recovers
+==================
+[cite:] after
+---
+
+(inline_content
+  (ERROR
+    (ERROR)
+    (citation_prefix)))

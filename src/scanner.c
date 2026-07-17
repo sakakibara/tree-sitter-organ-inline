@@ -576,6 +576,11 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
         }
         int32_t after = lexer->lookahead;
         if (after != '>' && after != ' ') return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        while (!lexer->eof(lexer) && lexer->lookahead != '\n'
+               && lexer->lookahead != '>')
+            lexer->advance(lexer, false);
+        if (lexer->lookahead != '>')
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
         /* Pattern confirmed: token = just '<' (mark_end was called after '<'). */
         s->ts_substate = TS_EXPECT_DATE;
         s->ts_active   = 1;
@@ -726,6 +731,11 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
             }
             int32_t after = lexer->lookahead;
             if (after != ']' && after != ' ') return emit_pending_as_text(s, lexer, valid_symbols, '[');
+            while (!lexer->eof(lexer) && lexer->lookahead != '\n'
+                   && lexer->lookahead != ']')
+                lexer->advance(lexer, false);
+            if (lexer->lookahead != ']')
+                return emit_pending_as_text(s, lexer, valid_symbols, '[');
             s->ts_substate = TS_EXPECT_DATE;
             s->ts_active   = 0;
             return emit_token(s, lexer, EXT_TS_OPEN_INACTIVE, '[');
@@ -1237,16 +1247,20 @@ static bool try_ts_fields(InlineState *s, TSLexer *lexer, const bool *valid_symb
         return try_ts_close(s, lexer, valid_symbols);
     }
 
-    /* Dayname: alpha chars */
+    /* Dayname: exactly 3-5 alphas followed by a field terminator; a 6th
+     * alpha disqualifies it (e.g. "Monday" is not a dayname). */
     if (is_alpha(c) && valid_symbols[EXT_TS_DAYNAME_TOKEN]) {
         int count = 0;
-        int32_t alpha_last = 0;
-        while (is_alpha(lexer->lookahead) && count < 5) {
-            alpha_last = lexer->lookahead;
+        int32_t last = 0;
+        while (is_alpha(lexer->lookahead) && count < 6) {
+            last = lexer->lookahead;
             lexer->advance(lexer, false);
             count++;
         }
-        if (count >= 3) return emit_token(s, lexer, EXT_TS_DAYNAME_TOKEN, alpha_last);
+        int32_t term = lexer->lookahead;
+        if (count >= 3 && count <= 5
+            && (term == ' ' || term == '>' || term == ']'))
+            return emit_token(s, lexer, EXT_TS_DAYNAME_TOKEN, last);
         return false;
     }
 
@@ -1350,11 +1364,15 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
 
     /* --- Inside-timestamp sub-state machine -------------------------------- */
     if (s->ts_substate == TS_EXPECT_DATE) {
-        return try_ts_date(s, lexer, valid_symbols);
+        if (try_ts_date(s, lexer, valid_symbols)) return true;
+        s->ts_substate = TS_OUTSIDE;
+        return false;
     }
 
     if (s->ts_substate == TS_EXPECT_FIELDS) {
-        return try_ts_fields(s, lexer, valid_symbols);
+        if (try_ts_fields(s, lexer, valid_symbols)) return true;
+        s->ts_substate = TS_OUTSIDE;
+        return false;
     }
 
     /* --- Inside-citation sub-token dispatch -------------------------------- */
@@ -1428,10 +1446,14 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
                 text_last = cc;
                 any = true;
             }
-            if (!any) return false;
+            if (!any) {
+                s->citation_state = 0;
+                return false;
+            }
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_CITATION_TEXT, text_last);
         }
+        s->citation_state = 0;
         return false;
     }
 

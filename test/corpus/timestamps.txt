@@ -65,3 +65,25 @@ Inactive timestamp
   (timestamp_inactive
     (ts_date)
     (ts_dayname)))
+
+==================
+Angle date without closing bracket is plain text
+==================
+<2024-01-01 lunch with Ann
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Six-letter word after date is not a dayname
+==================
+<2024-01-01 Monday>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ERROR
+      (UNEXPECTED ' '))))
