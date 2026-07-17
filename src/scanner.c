@@ -129,6 +129,46 @@ static void span_pop(InlineState *s) {
     if (s->span_depth > 0) s->span_depth--;
 }
 
+/* Emacs `org-emphasis-regexp-components` pre set: BOL, whitespace, or
+ * one of ('"{[ -- always satisfied inside an open span. */
+static bool span_pre_ok(const InlineState *s) {
+    if (s->span_depth > 0) return true;
+    int32_t p = s->prev_char;
+    return p == 0 || p == ' ' || p == '\t' || p == '\n'
+        || p == '(' || p == '[' || p == '{' || p == '\'' || p == '"';
+}
+
+/* Emacs post ("after") set for a close marker, plus the four span
+ * markers so a close can butt against an enclosing marker. */
+static bool span_post_close_char_ok(TSLexer *lexer) {
+    if (lexer->eof(lexer)) return true;
+    int32_t k = lexer->lookahead;
+    return k == ' ' || k == '\t' || k == '\n' || k == '\r'
+        || k == '-' || k == '.' || k == ',' || k == ':' || k == '!'
+        || k == '?' || k == ';' || k == '\'' || k == '"' || k == ')'
+        || k == '}' || k == '[' || k == ']' || k == '\\'
+        || k == '*' || k == '/' || k == '_' || k == '+';
+}
+
+/* Look ahead (token end already pinned) for a plausible close: same
+ * marker, non-whitespace before it, valid char after it.  Emacs lets
+ * the body span at most one newline, so give up at the second. */
+static bool span_close_ahead(TSLexer *lexer, int32_t marker) {
+    int newlines = 0;
+    int32_t prev = 0;
+    while (!lexer->eof(lexer)) {
+        int32_t k = lexer->lookahead;
+        if (k == '\n' && ++newlines == 2) return false;
+        lexer->advance(lexer, false);
+        if (k == marker
+            && prev != 0 && prev != ' ' && prev != '\t' && prev != '\n'
+            && span_post_close_char_ok(lexer))
+            return true;
+        prev = k;
+    }
+    return false;
+}
+
 static bool is_inline_opener(int32_t c) {
     return c == '*' || c == '/' || c == '_' || c == '+';
 }
@@ -238,23 +278,32 @@ static bool emit_pending_as_text(InlineState *s, TSLexer *lexer,
     return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, last);
 }
 
+static bool open_span(InlineState *s, TSLexer *lexer,
+                      int open_sym, uint8_t marker) {
+    span_push(s, marker);
+    return emit_token(s, lexer, (enum InlineExternal)open_sym, (int32_t)marker);
+}
+
 static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[EXT_VERBATIM_TOKEN]) return false;
     if (lexer->lookahead != '=') return false;
+    if (!span_pre_ok(s)) return false;
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
-    bool consumed = false;
+    int32_t k = lexer->lookahead;
+    if (k == ' ' || k == '\t' || k == '\n' || k == '\r' || lexer->eof(lexer))
+        return emit_pending_as_text(s, lexer, valid_symbols, '=');
+    int32_t prev = 0;
     while (!lexer->eof(lexer)) {
-        int32_t k = lexer->lookahead;
+        k = lexer->lookahead;
         if (k == '\n') break;
-        if (k == '=') {
-            lexer->advance(lexer, false);
-            if (!consumed) break;
+        lexer->advance(lexer, false);
+        if (k == '=' && prev != 0 && prev != ' ' && prev != '\t'
+            && span_post_close_char_ok(lexer)) {
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_VERBATIM_TOKEN, '=');
         }
-        lexer->advance(lexer, false);
-        consumed = true;
+        prev = k;
     }
     return emit_pending_as_text(s, lexer, valid_symbols, '=');
 }
@@ -262,20 +311,23 @@ static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbo
 static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[EXT_CODE_TOKEN]) return false;
     if (lexer->lookahead != '~') return false;
+    if (!span_pre_ok(s)) return false;
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
-    bool consumed = false;
+    int32_t k = lexer->lookahead;
+    if (k == ' ' || k == '\t' || k == '\n' || k == '\r' || lexer->eof(lexer))
+        return emit_pending_as_text(s, lexer, valid_symbols, '~');
+    int32_t prev = 0;
     while (!lexer->eof(lexer)) {
-        int32_t k = lexer->lookahead;
+        k = lexer->lookahead;
         if (k == '\n') break;
-        if (k == '~') {
-            lexer->advance(lexer, false);
-            if (!consumed) break;
+        lexer->advance(lexer, false);
+        if (k == '~' && prev != 0 && prev != ' ' && prev != '\t'
+            && span_post_close_char_ok(lexer)) {
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_CODE_TOKEN, '~');
         }
-        lexer->advance(lexer, false);
-        consumed = true;
+        prev = k;
     }
     return emit_pending_as_text(s, lexer, valid_symbols, '~');
 }
@@ -1462,16 +1514,20 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
 
     if (s->span_depth > 0) {
         uint8_t top = s->span_stack[s->span_depth - 1];
-        bool match = false;
         int close_sym = -1;
-        if      (top == '*' && c == '*' && valid_symbols[EXT_BOLD_CLOSE])      { match = true; close_sym = EXT_BOLD_CLOSE; }
-        else if (top == '/' && c == '/' && valid_symbols[EXT_ITALIC_CLOSE])    { match = true; close_sym = EXT_ITALIC_CLOSE; }
-        else if (top == '_' && c == '_' && valid_symbols[EXT_UNDERLINE_CLOSE]) { match = true; close_sym = EXT_UNDERLINE_CLOSE; }
-        else if (top == '+' && c == '+' && valid_symbols[EXT_STRIKE_CLOSE])    { match = true; close_sym = EXT_STRIKE_CLOSE; }
-        if (match) {
+        if      (top == '*' && c == '*' && valid_symbols[EXT_BOLD_CLOSE])      close_sym = EXT_BOLD_CLOSE;
+        else if (top == '/' && c == '/' && valid_symbols[EXT_ITALIC_CLOSE])    close_sym = EXT_ITALIC_CLOSE;
+        else if (top == '_' && c == '_' && valid_symbols[EXT_UNDERLINE_CLOSE]) close_sym = EXT_UNDERLINE_CLOSE;
+        else if (top == '+' && c == '+' && valid_symbols[EXT_STRIKE_CLOSE])    close_sym = EXT_STRIKE_CLOSE;
+        if (close_sym >= 0 && s->prev_char != 0 && s->prev_char != ' '
+            && s->prev_char != '\t' && s->prev_char != '\n') {
             lexer->advance(lexer, false);
-            span_pop(s);
-            return emit_token(s, lexer, (enum InlineExternal)close_sym, c);
+            lexer->mark_end(lexer);
+            if (span_post_close_char_ok(lexer)) {
+                span_pop(s);
+                return emit_token(s, lexer, (enum InlineExternal)close_sym, c);
+            }
+            return emit_pending_as_text(s, lexer, valid_symbols, c);
         }
     }
 
@@ -1519,27 +1575,16 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
 
     int open_sym = -1;
     uint8_t marker = 0;
-    /* Emphasis pre-char rule (Emacs `org-emphasis-regexp-components`).
-     * The opening `*`/`/`/`_`/`+` only opens emphasis when it sits
-     * after BOL (prev_char == 0), whitespace, or one of `('"{[<`,
-     * OR inside an existing emphasis span (nested emphasis allowed).
-     * Without this, paths like `archive/2024-completed.org_archive::`
-     * open spurious italic spans on the embedded `/`. */
-    bool emph_pre_ok =
-        s->span_depth > 0
-        || s->prev_char == 0
-        || s->prev_char == ' '  || s->prev_char == '\t' || s->prev_char == '\n'
-        || s->prev_char == '('  || s->prev_char == '['  || s->prev_char == '{'
-        || s->prev_char == '<'
-        || s->prev_char == '\'' || s->prev_char == '"';
-    if (c == '*' && valid_symbols[EXT_BOLD_OPEN]      && emph_pre_ok) { open_sym = EXT_BOLD_OPEN;      marker = '*'; }
-    else if (c == '/' && valid_symbols[EXT_ITALIC_OPEN]    && emph_pre_ok) { open_sym = EXT_ITALIC_OPEN;    marker = '/'; }
-    else if (c == '_' && valid_symbols[EXT_UNDERLINE_OPEN] && emph_pre_ok) {
+    /* Emphasis pre-char rule (Emacs `org-emphasis-regexp-components`):
+     * BOL, whitespace, one of `('"{[`, or inside an existing span. */
+    if (c == '*' && valid_symbols[EXT_BOLD_OPEN]      && span_pre_ok(s)) { open_sym = EXT_BOLD_OPEN;      marker = '*'; }
+    else if (c == '/' && valid_symbols[EXT_ITALIC_OPEN]    && span_pre_ok(s)) { open_sym = EXT_ITALIC_OPEN;    marker = '/'; }
+    else if (c == '_' && valid_symbols[EXT_UNDERLINE_OPEN] && span_pre_ok(s)) {
         /* `_` could be: underline open (`_text_`), braced subscript
          * (`_{…}`), or no-brace subscript (`_X` where X is alpha/digit).
          * Subscript still works after non-pre-emph chars (`H_2O`); we
          * fall through to `try_subscript` further down for that case
-         * when emph_pre_ok is false. */
+         * when span_pre_ok(s) is false. */
         if (valid_symbols[EXT_SUBSCRIPT_TOKEN]) {
             lexer->advance(lexer, false);  /* past `_` */
             lexer->mark_end(lexer);        /* fallback: token = just `_` */
@@ -1599,8 +1644,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             int32_t after = lexer->lookahead;
             if (after == ' ' || after == '\t' || after == '\n' || after == '\r'
                 || after == 0 || lexer->eof(lexer)) {
-                s->prev_char = '_';
-                goto fallthrough_emph_open;
+                return emit_pending_as_text(s, lexer, valid_symbols, '_');
             }
             span_push(s, '_');
             return emit_token(s, lexer, EXT_UNDERLINE_OPEN, '_');
@@ -1608,34 +1652,19 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             open_sym = EXT_UNDERLINE_OPEN; marker = '_';
         }
     }
-    else if (c == '+' && valid_symbols[EXT_STRIKE_OPEN]    && emph_pre_ok) { open_sym = EXT_STRIKE_OPEN;    marker = '+'; }
+    else if (c == '+' && valid_symbols[EXT_STRIKE_OPEN]    && span_pre_ok(s)) { open_sym = EXT_STRIKE_OPEN;    marker = '+'; }
     if (open_sym >= 0) {
-        /* Post-char rule (Emacs `org-emphasis-regexp-components`):
-         * the opening marker must NOT be immediately followed by
-         * whitespace (or EOF / newline).  `* foo*` is not bold;
-         * `+ foo +` is not strike.  This catches math expressions
-         * like `\alpha + \beta = \gamma` where `+` sits between
-         * spaces — pre-char rule lets it through, post-char rule
-         * rejects.  Advance past the marker, peek, and rewind via
-         * mark_end if invalid. */
         lexer->advance(lexer, false);
+        lexer->mark_end(lexer);
         int32_t after = lexer->lookahead;
-        if (after == ' ' || after == '\t' || after == '\n' || after == '\r'
-            || after == 0 || lexer->eof(lexer)) {
-            /* Reject: fall through to plain_text emission so the
-             * marker char becomes literal text.  Note: we already
-             * advanced past it, so the plain_text loop below sees
-             * the char AFTER the marker.  Update prev_char to the
-             * marker so the NEXT scanner call's pre-char check
-             * still works. */
-            s->prev_char = (int32_t)marker;
-            /* mark_end is at original position; fall through. */
-            goto fallthrough_emph_open;
-        }
-        span_push(s, marker);
-        return emit_token(s, lexer, (enum InlineExternal)open_sym, (int32_t)marker);
+        bool ok = !(after == ' ' || after == '\t' || after == '\n'
+                    || after == '\r' || lexer->eof(lexer));
+        if (ok && s->span_depth > 0
+            && s->span_stack[s->span_depth - 1] == marker) ok = false;
+        if (ok) ok = span_close_ahead(lexer, (int32_t)marker);
+        if (!ok) return emit_pending_as_text(s, lexer, valid_symbols, (int32_t)marker);
+        return open_span(s, lexer, open_sym, marker);
     }
-    fallthrough_emph_open:;
 
     /* Subscript: placed AFTER span openers so it doesn't interfere with underline */
     if (lexer->lookahead == '_' && try_subscript(s, lexer, valid_symbols)) return true;
@@ -1698,10 +1727,6 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
                            valid_symbols[EXT_TS_OPEN_ACTIVE]) && consumed) break;
         if (is_inline_opener(cur)) {
             if (consumed) break;
-            if (s->span_depth > 0) {
-                uint8_t top = s->span_stack[s->span_depth - 1];
-                if (top == (uint8_t)cur) break;
-            }
             s->prev_char = cur;
             lexer->advance(lexer, false);
             consumed = true;

@@ -236,15 +236,14 @@ Bold inside plain brackets survives
   (plain_text))
 
 ==================
-Bold after a stray angle bracket survives
+Stray angle bracket does not open bold
 ==================
 <*x* y
 ---
 
 (inline_content
   (plain_text)
-  (bold
-    (plain_text))
+  (plain_text)
   (plain_text))
 
 ==================
@@ -269,25 +268,25 @@ Unclosed export snippet at end of input is literal
   (plain_text))
 
 ==================
-Failed babel-call prefix probe does not swallow a code span
+Letter before a code marker blocks it, even after a failed babel-call probe
 ==================
 c~x~ y
 ---
 
 (inline_content
   (plain_text)
-  (code)
+  (plain_text)
   (plain_text))
 
 ==================
-Failed inline-src prefix probe does not swallow a verbatim span
+Letter before a verbatim marker blocks it, even after a failed inline-src probe
 ==================
 s=y= z
 ---
 
 (inline_content
   (plain_text)
-  (verbatim)
+  (plain_text)
   (plain_text))
 
 ==================
@@ -310,5 +309,96 @@ Marker right after a code span does not open bold
 (inline_content
   (plain_text)
   (code)
+  (plain_text)
+  (plain_text))
+
+==================
+Close marker must be followed by space, punctuation, or EOL
+==================
+*bold*x
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Space after open marker rejects the span
+==================
+* foo*
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Slashes in a path do not open italic
+==================
+a/path/b
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Inner marker with space before it stays literal
+==================
+*bold *end*
+---
+
+(inline_content
+  (bold
+    (plain_text)
+    (plain_text)
+    (plain_text)))
+
+==================
+Equals signs between words are not verbatim
+==================
+x=y=z
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Tildes between words are not code
+==================
+a~b~c
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Emphasis body may span one newline
+==================
+*a
+b*
+---
+
+(inline_content
+  (bold
+    (plain_text)))
+
+==================
+Emphasis body may not span two newlines
+==================
+*a
+
+b*
+---
+
+(inline_content
+  (plain_text)
   (plain_text)
   (plain_text))
