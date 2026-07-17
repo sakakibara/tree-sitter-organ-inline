@@ -32,7 +32,7 @@ Superscript standalone
 ---
 
 (inline_content
-  (superscript))
+  (plain_text))
 
 ==================
 Superscript braced standalone
@@ -41,7 +41,9 @@ Superscript braced standalone
 ---
 
 (inline_content
-  (superscript))
+  (plain_text)
+  (plain_text)
+  (plain_text))
 
 ==================
 Subscript braced
@@ -50,7 +52,9 @@ _{abc}
 ---
 
 (inline_content
-  (subscript))
+  (plain_text)
+  (plain_text)
+  (plain_text))
 
 ==================
 Subscript standalone
@@ -59,7 +63,8 @@ _2
 ---
 
 (inline_content
-  (subscript))
+  (plain_text)
+  (plain_text))
 
 ==================
 Subscript non-braced after letter
@@ -160,7 +165,8 @@ _-2
 ---
 
 (inline_content
-  (subscript))
+  (plain_text)
+  (plain_text))
 
 ==================
 Underline still wins over signed-subscript shape
@@ -203,3 +209,69 @@ x^{bad
   (plain_text)
   (plain_text)
   (plain_text))
+
+==================
+Caret after space is plain text
+==================
+not ^2
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Superscript after a letter
+==================
+x^2
+---
+
+(inline_content
+  (plain_text)
+  (superscript))
+
+==================
+Underline wins over subscript when a close exists
+==================
+_two words_
+---
+
+(inline_content
+  (underline
+    (plain_text)))
+
+==================
+Underline with nested markup wins over subscript
+==================
+_a *b* c_
+---
+
+(inline_content
+  (underline
+    (plain_text)
+    (bold
+      (plain_text))
+    (plain_text)))
+
+==================
+Empty braced superscript is plain text
+==================
+x^{}
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Underline around strike-through
+==================
+_+x+_
+---
+
+(inline_content
+  (underline
+    (strike
+      (plain_text))))

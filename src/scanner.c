@@ -1129,72 +1129,93 @@ static bool try_inline_babel_call(InlineState *s, TSLexer *lexer, const bool *va
 }
 
 
-/* Non-braced sub/superscript body, per Emacs `org-match-substring-regexp`:
- * `[-+]?[[:alnum:].,\]*[[:alnum:]]` — an optional leading sign, then a run
- * of alphanumerics / `.` / `,` / `\`, and the body must END in an
- * alphanumeric.  mark_end trails the last alphanumeric so trailing
- * punctuation (`x_2.`) is excluded.  Returns true iff a body was matched
- * (the lexer is positioned at the script-body start, after `_`/`^`). */
-static bool scan_script_body(TSLexer *lexer, int32_t *last) {
+/* Marker consumed, mark_end pinned at it.  All three helpers are pure
+ * lookahead: they advance but never move mark_end. */
+
+static bool braced_script_ahead(TSLexer *lexer) {
+    lexer->advance(lexer, false);          /* '{' */
+    int n = 0;
+    while (!lexer->eof(lexer) && lexer->lookahead != '}'
+           && lexer->lookahead != '\n') {
+        lexer->advance(lexer, false);
+        if (n < 2) n++;
+    }
+    return n > 0 && lexer->lookahead == '}';
+}
+
+static bool plain_script_ahead(TSLexer *lexer) {
     if (lexer->lookahead == '+' || lexer->lookahead == '-')
         lexer->advance(lexer, false);
-    if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)) return false;
-    *last = lexer->lookahead;
-    lexer->advance(lexer, false);
-    lexer->mark_end(lexer);
+    bool ok = false;
     while (!lexer->eof(lexer)) {
-        int32_t c = lexer->lookahead;
-        if (is_alpha(c) || is_digit(c)) {
-            lexer->advance(lexer, false);
-            lexer->mark_end(lexer);
-            *last = c;
-        } else if (c == '.' || c == ',' || c == '\\') {
-            lexer->advance(lexer, false);
-        } else {
-            break;
-        }
+        int32_t k = lexer->lookahead;
+        if (is_alpha(k) || is_digit(k)) ok = true;
+        else if (k != '.' && k != ',' && k != '\\') break;
+        lexer->advance(lexer, false);
     }
-    return true;
+    return ok;
+}
+
+/* One pass after `_`: does a plain script body start here, and is
+ * there a plausible `_` close on this line (one newline allowed)? */
+static void scan_underscore_ahead(TSLexer *lexer, bool *script_ok, bool *close_ok) {
+    *script_ok = false;
+    *close_ok = false;
+    int phase = 0;               /* 0 = sign slot, 1 = in run, 2 = done */
+    int32_t prev = 0;
+    int newlines = 0;
+    while (!lexer->eof(lexer)) {
+        int32_t k = lexer->lookahead;
+        if (k == '\n' && ++newlines == 2) return;
+        if (k == '_') {
+            phase = 2;
+            lexer->advance(lexer, false);
+            if (prev != 0 && prev != ' ' && prev != '\t' && prev != '\n'
+                && span_post_close_char_ok(lexer)) {
+                *close_ok = true;
+                return;
+            }
+            prev = k;
+            continue;
+        }
+        if (phase == 0 && (k == '+' || k == '-')) phase = 1;
+        else if (phase != 2 && (is_alpha(k) || is_digit(k))) { phase = 1; *script_ok = true; }
+        else if (phase != 2 && (k == '.' || k == ',' || k == '\\')) phase = 1;
+        else phase = 2;
+        prev = k;
+        lexer->advance(lexer, false);
+    }
+}
+
+static bool script_pre_blocked(const InlineState *s) {
+    return s->prev_char == 0 || s->prev_char == ' '
+        || s->prev_char == '\t' || s->prev_char == '\n';
 }
 
 static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[EXT_SUBSCRIPT_TOKEN]) return false;
     if (lexer->lookahead != '_') return false;
+    if (script_pre_blocked(s)) return false;
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
-    if (lexer->lookahead == '{') {
-        lexer->advance(lexer, false);
-        while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
-            lexer->advance(lexer, false);
-        if (lexer->lookahead != '}') return emit_pending_as_text(s, lexer, valid_symbols, '_');
-        lexer->advance(lexer, false);
-        lexer->mark_end(lexer);
-        return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '}');
-    }
-    int32_t sb_last = 0;
-    if (scan_script_body(lexer, &sb_last))
-        return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, sb_last);
-    return emit_pending_as_text(s, lexer, valid_symbols, '_');
+    bool ok = (lexer->lookahead == '{')
+        ? braced_script_ahead(lexer)
+        : plain_script_ahead(lexer);
+    if (!ok) return emit_pending_as_text(s, lexer, valid_symbols, '_');
+    return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '_');
 }
 
 static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[EXT_SUPERSCRIPT_TOKEN]) return false;
     if (lexer->lookahead != '^') return false;
+    if (script_pre_blocked(s)) return false;
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
-    if (lexer->lookahead == '{') {
-        lexer->advance(lexer, false);
-        while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
-            lexer->advance(lexer, false);
-        if (lexer->lookahead != '}') return emit_pending_as_text(s, lexer, valid_symbols, '^');
-        lexer->advance(lexer, false);
-        lexer->mark_end(lexer);
-        return emit_token(s, lexer, EXT_SUPERSCRIPT_TOKEN, '}');
-    }
-    int32_t sb_last = 0;
-    if (scan_script_body(lexer, &sb_last))
-        return emit_token(s, lexer, EXT_SUPERSCRIPT_TOKEN, sb_last);
-    return emit_pending_as_text(s, lexer, valid_symbols, '^');
+    bool ok = (lexer->lookahead == '{')
+        ? braced_script_ahead(lexer)
+        : plain_script_ahead(lexer);
+    if (!ok) return emit_pending_as_text(s, lexer, valid_symbols, '^');
+    return emit_token(s, lexer, EXT_SUPERSCRIPT_TOKEN, '^');
 }
 
 static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
@@ -1580,77 +1601,32 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
     if (c == '*' && valid_symbols[EXT_BOLD_OPEN]      && span_pre_ok(s)) { open_sym = EXT_BOLD_OPEN;      marker = '*'; }
     else if (c == '/' && valid_symbols[EXT_ITALIC_OPEN]    && span_pre_ok(s)) { open_sym = EXT_ITALIC_OPEN;    marker = '/'; }
     else if (c == '_' && valid_symbols[EXT_UNDERLINE_OPEN] && span_pre_ok(s)) {
-        /* `_` could be: underline open (`_text_`), braced subscript
-         * (`_{…}`), or no-brace subscript (`_X` where X is alpha/digit).
-         * Subscript still works after non-pre-emph chars (`H_2O`); we
-         * fall through to `try_subscript` further down for that case
-         * when span_pre_ok(s) is false. */
         if (valid_symbols[EXT_SUBSCRIPT_TOKEN]) {
-            lexer->advance(lexer, false);  /* past `_` */
-            lexer->mark_end(lexer);        /* fallback: token = just `_` */
-            if (lexer->lookahead == '{') {
-                /* Match `_{…}` as subscript */
-                lexer->advance(lexer, false);
-                while (!lexer->eof(lexer) && lexer->lookahead != '}' && lexer->lookahead != '\n')
-                    lexer->advance(lexer, false);
-                if (lexer->lookahead == '}') {
-                    lexer->advance(lexer, false);
-                    lexer->mark_end(lexer);
-                    return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '}');
-                }
-                /* Malformed `_{…` — fall back to underline open of `_`. */
-                span_push(s, '_');
-                return emit_token(s, lexer, EXT_UNDERLINE_OPEN, '_');
-            }
-            if (lexer->lookahead == '+' || lexer->lookahead == '-') {
-                /* A leading sign means subscript: underline bodies never
-                 * begin with `+`/`-`, so there is no `_text_` ambiguity. */
-                int32_t sb_last = 0;
-                if (scan_script_body(lexer, &sb_last))
-                    return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, sb_last);
-                /* `_+`/`_-` with no body — fall through to the post-char
-                 * rule below (underline open or reject). */
-            }
-            else if (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)) {
-                /* Could be no-brace subscript `_X` OR underline `_text_`.
-                 * Walk through the alpha/digit run; if a closing `_`
-                 * follows it, treat the leading `_` as underline open
-                 * instead.  Otherwise commit subscript. */
-                int32_t run_last = 0;
-                while (!lexer->eof(lexer)
-                       && (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead))) {
-                    run_last = lexer->lookahead;
-                    lexer->advance(lexer, false);
-                }
-                if (lexer->lookahead == '_') {
-                    /* `_text_` shape — underline open; mark_end stays at 1. */
-                    span_push(s, '_');
-                    return emit_token(s, lexer, EXT_UNDERLINE_OPEN, '_');
-                }
-                /* No closing `_` — commit subscript across the alpha/digit run. */
-                lexer->mark_end(lexer);
-                return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, run_last);
-            }
-            /* `_` followed by something else (not `{`, not alpha,
-             * not digit, not closing `_`).  Apply the same post-char
-             * rule used by the open_sym shared dispatch below: reject
-             * underline open when the next char is whitespace / EOF
-             * / newline (`org-emphasis-regexp-components`).  Without
-             * this, `_ word_` would erroneously open underline.  The
-             * other early-return paths above are reachable only when
-             * lookahead is `{`, alpha, or digit, so they implicitly
-             * pass the post-char check; only this final fall-through
-             * needs the explicit guard. */
-            int32_t after = lexer->lookahead;
-            if (after == ' ' || after == '\t' || after == '\n' || after == '\r'
-                || after == 0 || lexer->eof(lexer)) {
+            /* Emacs order: underline wins when a valid close exists on
+             * the line; otherwise subscript, which additionally needs a
+             * non-space pre-char; otherwise literal text. */
+            bool sub_pre = !script_pre_blocked(s);
+            lexer->advance(lexer, false);
+            lexer->mark_end(lexer);        /* every outcome is a 1-char token */
+            int32_t first = lexer->lookahead;
+            if (first == '{') {
+                if (sub_pre && braced_script_ahead(lexer))
+                    return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '_');
                 return emit_pending_as_text(s, lexer, valid_symbols, '_');
             }
-            span_push(s, '_');
-            return emit_token(s, lexer, EXT_UNDERLINE_OPEN, '_');
-        } else {
-            open_sym = EXT_UNDERLINE_OPEN; marker = '_';
+            bool ws_first = first == ' ' || first == '\t' || first == '\n'
+                         || first == '\r' || lexer->eof(lexer);
+            bool script_ok = false, close_ok = false;
+            scan_underscore_ahead(lexer, &script_ok, &close_ok);
+            if (close_ok && !ws_first
+                && !(s->span_depth > 0
+                     && s->span_stack[s->span_depth - 1] == '_'))
+                return open_span(s, lexer, EXT_UNDERLINE_OPEN, '_');
+            if (sub_pre && script_ok)
+                return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '_');
+            return emit_pending_as_text(s, lexer, valid_symbols, '_');
         }
+        open_sym = EXT_UNDERLINE_OPEN; marker = '_';
     }
     else if (c == '+' && valid_symbols[EXT_STRIKE_OPEN]    && span_pre_ok(s)) { open_sym = EXT_STRIKE_OPEN;    marker = '+'; }
     if (open_sym >= 0) {

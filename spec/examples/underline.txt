@@ -1,7 +1,5 @@
 # Underline emphasis (`_…_`).
-# Shares scanner code with subscript via early-return paths, but the
-# final `_` <other> path now applies the same post-char rule used by
-# bold/italic/strike.
+# Underline wins over subscript when a valid close exists on the line.
 
 + _under_
 + a _under_ b

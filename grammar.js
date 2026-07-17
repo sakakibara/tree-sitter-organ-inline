@@ -237,8 +237,15 @@ module.exports = grammar({
 
     statistics_cookie: $ => $._statistics_cookie_token,
     line_break:        $ => $._line_break_token,
-    subscript:         $ => $._subscript_token,
-    superscript:       $ => $._superscript_token,
+    subscript:   $ => seq($._subscript_token,   $._script_body),
+    superscript: $ => seq($._superscript_token, $._script_body),
+
+    /* Scanner validates the shape and emits the 1-char marker token;
+     * the body is lexed here so the marker token never has to rewind. */
+    _script_body: $ => token.immediate(choice(
+      /\{[^}\n]+\}/,
+      /[+-]?[A-Za-z0-9.,\\]*[A-Za-z0-9]/,
+    )),
 
     entity:           $ => $._entity_token,
     latex_fragment:   $ => $._latex_fragment_token,

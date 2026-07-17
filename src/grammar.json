@@ -975,12 +975,46 @@
       "name": "_line_break_token"
     },
     "subscript": {
-      "type": "SYMBOL",
-      "name": "_subscript_token"
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_subscript_token"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_script_body"
+        }
+      ]
     },
     "superscript": {
-      "type": "SYMBOL",
-      "name": "_superscript_token"
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_superscript_token"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_script_body"
+        }
+      ]
+    },
+    "_script_body": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "PATTERN",
+            "value": "\\{[^}\\n]+\\}"
+          },
+          {
+            "type": "PATTERN",
+            "value": "[+-]?[A-Za-z0-9.,\\\\]*[A-Za-z0-9]"
+          }
+        ]
+      }
     },
     "entity": {
       "type": "SYMBOL",
