@@ -1015,6 +1015,13 @@ static bool try_backslash(InlineState *s, TSLexer *lexer, const bool *valid_symb
             lexer->advance(lexer, false);
             lb_last = ' ';
         }
+        if (lexer->lookahead == '\r') {
+            lexer->mark_end(lexer);      /* CR/LF stay outside the token */
+            lexer->advance(lexer, false);
+            if (lexer->lookahead == '\n')
+                return emit_token(s, lexer, EXT_LINE_BREAK_TOKEN, lb_last);
+            return emit_pending_as_text(s, lexer, valid_symbols, lb_last);
+        }
         if (lexer->lookahead == '\n' || lexer->eof(lexer)) {
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_LINE_BREAK_TOKEN, lb_last);
@@ -1212,7 +1219,7 @@ static void scan_underscore_ahead(TSLexer *lexer, bool *script_ok, bool *close_o
         if (k == '_') {
             phase = 2;
             lexer->advance(lexer, false);
-            if (prev != 0 && prev != ' ' && prev != '\t' && prev != '\n'
+            if (prev != 0 && prev != ' ' && prev != '\t' && prev != '\n' && prev != '\r'
                 && span_post_close_char_ok(lexer)) {
                 *close_ok = true;
                 return;

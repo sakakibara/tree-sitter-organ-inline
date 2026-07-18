@@ -35,6 +35,7 @@ node_modules/.bin/tree-sitter:
 
 test: build
 	./node_modules/.bin/tree-sitter test
+	./scripts/test-crlf.sh
 
 # Verify spec/org-inline.abnf and grammar.js list the same set of named
 # rules.  Reads spec/.spec-check-ignores for shape-only ABNF rules
