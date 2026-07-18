@@ -402,3 +402,30 @@ b*
   (plain_text)
   (plain_text)
   (plain_text))
+
+==================
+Seventeenth nested marker is literal text
+==================
+*/*/*/*/*/*/*/*/*x*/*/*/*/*/*/*/*/*
+---
+
+(inline_content
+  (bold
+    (italic
+      (bold
+        (italic
+          (bold
+            (italic
+              (bold
+                (italic
+                  (bold
+                    (italic
+                      (bold
+                        (italic
+                          (bold
+                            (italic
+                              (bold
+                                (italic
+                                  (plain_text)
+                                  (plain_text)
+                                  (plain_text))))))))))))))))))

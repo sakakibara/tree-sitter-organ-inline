@@ -123,7 +123,7 @@ void tree_sitter_org_inline_external_scanner_deserialize(void *p, const char *b,
 }
 
 static void span_push(InlineState *s, uint8_t marker) {
-    if (s->span_depth < SPAN_STACK_MAX) s->span_stack[s->span_depth++] = marker;
+    s->span_stack[s->span_depth++] = marker;
 }
 
 static void span_pop(InlineState *s) {
@@ -280,7 +280,10 @@ static bool emit_pending_as_text(InlineState *s, TSLexer *lexer,
 }
 
 static bool open_span(InlineState *s, TSLexer *lexer,
+                      const bool *valid_symbols,
                       int open_sym, uint8_t marker) {
+    if (s->span_depth >= SPAN_STACK_MAX)
+        return emit_pending_as_text(s, lexer, valid_symbols, (int32_t)marker);
     span_push(s, marker);
     return emit_token(s, lexer, (enum InlineExternal)open_sym, (int32_t)marker);
 }
@@ -1667,7 +1670,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             if (close_ok && !ws_first
                 && !(s->span_depth > 0
                      && s->span_stack[s->span_depth - 1] == '_'))
-                return open_span(s, lexer, EXT_UNDERLINE_OPEN, '_');
+                return open_span(s, lexer, valid_symbols, EXT_UNDERLINE_OPEN, '_');
             if (sub_pre && script_ok)
                 return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '_');
             return emit_pending_as_text(s, lexer, valid_symbols, '_');
@@ -1685,7 +1688,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             && s->span_stack[s->span_depth - 1] == marker) ok = false;
         if (ok) ok = span_close_ahead(lexer, (int32_t)marker);
         if (!ok) return emit_pending_as_text(s, lexer, valid_symbols, (int32_t)marker);
-        return open_span(s, lexer, open_sym, marker);
+        return open_span(s, lexer, valid_symbols, open_sym, marker);
     }
 
     /* Subscript: placed AFTER span openers so it doesn't interfere with underline */
