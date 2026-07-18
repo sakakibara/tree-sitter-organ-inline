@@ -30,7 +30,6 @@ enum InlineExternal {
     EXT_TS_WARNING_TOKEN,
     EXT_TS_DIARY_TOKEN,
     EXT_TS_RANGE_SEPARATOR,
-    EXT_CITATION_TOKEN,
     EXT_CITATION_OPEN,
     EXT_CITATION_STYLE,
     EXT_CITATION_COLON,
@@ -65,7 +64,6 @@ typedef struct {
     uint8_t span_stack[SPAN_STACK_MAX];
     uint8_t span_depth;
     uint8_t ts_substate;
-    uint8_t ts_active;
     /* Citation sub-token state machine.  0 = outside; 1 = just opened
      * (`[cite` consumed; expect /style or :); 2 = in body (expect text /
      * @key / ; / ]). */
@@ -90,7 +88,6 @@ unsigned tree_sitter_org_inline_external_scanner_serialize(void *p, char *b) {
     b[i++] = (char)s->span_depth;
     for (uint8_t k = 0; k < s->span_depth; k++) b[i++] = (char)s->span_stack[k];
     b[i++] = (char)s->ts_substate;
-    b[i++] = (char)s->ts_active;
     b[i++] = (char)s->citation_state;
     b[i++] = (char)(s->prev_char & 0xFF);
     b[i++] = (char)((s->prev_char >> 8) & 0xFF);
@@ -103,7 +100,6 @@ void tree_sitter_org_inline_external_scanner_deserialize(void *p, const char *b,
     InlineState *s = (InlineState *)p;
     s->span_depth = 0;
     s->ts_substate = 0;
-    s->ts_active = 0;
     s->citation_state = 0;
     s->prev_char = 0;
     if (l == 0) return;
@@ -113,13 +109,12 @@ void tree_sitter_org_inline_external_scanner_deserialize(void *p, const char *b,
         s->span_stack[i] = (uint8_t)b[1 + i];
     unsigned base = 1 + s->span_depth;
     if (base     < l) s->ts_substate    = (uint8_t)b[base];
-    if (base + 1 < l) s->ts_active      = (uint8_t)b[base + 1];
-    if (base + 2 < l) s->citation_state = (uint8_t)b[base + 2];
-    if (base + 6 < l)
-        s->prev_char = (int32_t)((uint32_t)(uint8_t)b[base + 3]
-                     | ((uint32_t)(uint8_t)b[base + 4] << 8)
-                     | ((uint32_t)(uint8_t)b[base + 5] << 16)
-                     | ((uint32_t)(uint8_t)b[base + 6] << 24));
+    if (base + 1 < l) s->citation_state = (uint8_t)b[base + 1];
+    if (base + 5 < l)
+        s->prev_char = (int32_t)((uint32_t)(uint8_t)b[base + 2]
+                     | ((uint32_t)(uint8_t)b[base + 3] << 8)
+                     | ((uint32_t)(uint8_t)b[base + 4] << 16)
+                     | ((uint32_t)(uint8_t)b[base + 5] << 24));
 }
 
 static void span_push(InlineState *s, uint8_t marker) {
@@ -471,7 +466,7 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
                 return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
             continue;
         }
-        if (c == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_TOKEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN])) break;
+        if (c == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_OPEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN])) break;
         if (c == '{' && valid_symbols[EXT_MACRO_TOKEN]) break;
         if (c == '@' && valid_symbols[EXT_EXPORT_SNIPPET_TOKEN]) break;
         if (c == '\\' && (valid_symbols[EXT_LINE_BREAK_TOKEN] || valid_symbols[EXT_ENTITY_TOKEN] || valid_symbols[EXT_LATEX_FRAGMENT_TOKEN])) break;
@@ -480,7 +475,9 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
         if (c == '_' && valid_symbols[EXT_SUBSCRIPT_TOKEN]) break;
         if (c == '=' && valid_symbols[EXT_VERBATIM_TOKEN]) break;
         if (c == '~' && valid_symbols[EXT_CODE_TOKEN]) break;
-        if (c == '<' && (valid_symbols[EXT_LINK_ANGLE_TOKEN] || valid_symbols[EXT_LINK_RADIO_TOKEN] || valid_symbols[EXT_TS_OPEN_ACTIVE])) break;
+        if (c == '<' && (valid_symbols[EXT_LINK_ANGLE_TOKEN] || valid_symbols[EXT_LINK_RADIO_TOKEN]
+             || valid_symbols[EXT_TS_OPEN_ACTIVE] || valid_symbols[EXT_TARGET_TOKEN]
+             || valid_symbols[EXT_TS_DIARY_TOKEN])) break;
         if (c == 's' && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]) {
             lexer->mark_end(lexer);
             lexer->advance(lexer, false);
@@ -645,7 +642,6 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
         /* Pattern confirmed: token = just '<' (mark_end was called after '<'). */
         s->ts_substate = TS_EXPECT_DATE;
-        s->ts_active   = 1;
         return emit_token(s, lexer, EXT_TS_OPEN_ACTIVE, '<');
     }
 
@@ -713,11 +709,11 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
 
     bool want_link_regular    = valid_symbols[EXT_LINK_REGULAR_TOKEN];
     bool want_ts_inactive     = valid_symbols[EXT_TS_OPEN_INACTIVE];
-    bool want_citation        = valid_symbols[EXT_CITATION_TOKEN];
+    bool want_citation_open   = valid_symbols[EXT_CITATION_OPEN];
     bool want_footnote_ref    = valid_symbols[EXT_FOOTNOTE_REF_TOKEN];
     bool want_stats_cookie    = valid_symbols[EXT_STATISTICS_COOKIE_TOKEN];
 
-    if (!want_link_regular && !want_ts_inactive && !want_citation && !want_footnote_ref && !want_stats_cookie) return false;
+    if (!want_link_regular && !want_ts_inactive && !want_citation_open && !want_footnote_ref && !want_stats_cookie) return false;
 
     lexer->advance(lexer, false);  /* consume first '[' */
     lexer->mark_end(lexer);
@@ -809,7 +805,6 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
             if (lexer->lookahead != ']')
                 return emit_pending_as_text(s, lexer, valid_symbols, '[');
             s->ts_substate = TS_EXPECT_DATE;
-            s->ts_active   = 0;
             return emit_token(s, lexer, EXT_TS_OPEN_INACTIVE, '[');
         }
         return emit_pending_as_text(s, lexer, valid_symbols, '[');
@@ -846,33 +841,6 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
             lexer->advance(lexer, false);
         }
         return emit_pending_as_text(s, lexer, valid_symbols, 'e');
-    }
-    /* Backwards-compat: still detect a complete `[cite…]` as a single
-     * opaque token if EXT_CITATION_OPEN isn't valid (no decomposition
-     * grammar arm).  This path should be unreachable once the grammar
-     * is updated, but keep it for safety. */
-    if (lexer->lookahead == 'c' && want_citation) {
-        static const char kCite[] = "cite";
-        for (int i = 0; i < 4; i++) {
-            if (lexer->lookahead != (int32_t)kCite[i]) return emit_pending_as_text(s, lexer, valid_symbols, '[');
-            lexer->advance(lexer, false);
-        }
-        if (lexer->lookahead == '/') {
-            while (!lexer->eof(lexer) && lexer->lookahead != ':' && lexer->lookahead != '\n')
-                lexer->advance(lexer, false);
-        }
-        if (lexer->lookahead != ':') return emit_pending_as_text(s, lexer, valid_symbols, '[');
-        lexer->advance(lexer, false);
-        while (!lexer->eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '[');
-            if (c == ']') {
-                lexer->advance(lexer, false);
-                return emit_token(s, lexer, EXT_CITATION_TOKEN, ']');
-            }
-            lexer->advance(lexer, false);
-        }
-        return emit_pending_as_text(s, lexer, valid_symbols, '[');
     }
 
     /* Footnote ref: '[fn:' */
@@ -1333,7 +1301,6 @@ static bool try_ts_close(InlineState *s, TSLexer *lexer, const bool *valid_symbo
 
     lexer->advance(lexer, false);
     s->ts_substate = TS_OUTSIDE;
-    s->ts_active   = 0;
     return emit_token(s, lexer, active ? EXT_TS_CLOSE_ACTIVE : EXT_TS_CLOSE_INACTIVE, c);
 }
 
@@ -1722,7 +1689,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
                 return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
             continue;
         }
-        if (cur == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_TOKEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN]) && consumed) break;
+        if (cur == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_OPEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN]) && consumed) break;
         if (cur == '{' && valid_symbols[EXT_MACRO_TOKEN] && consumed) break;
         if (cur == '@' && valid_symbols[EXT_EXPORT_SNIPPET_TOKEN] && consumed) break;
         if (cur == '\\' && (valid_symbols[EXT_LINE_BREAK_TOKEN] || valid_symbols[EXT_ENTITY_TOKEN] || valid_symbols[EXT_LATEX_FRAGMENT_TOKEN]) && consumed) break;
@@ -1761,8 +1728,9 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             consumed = true;
             continue;
         }
-        if (cur == '<' && (valid_symbols[EXT_LINK_ANGLE_TOKEN] || valid_symbols[EXT_LINK_RADIO_TOKEN] ||
-                           valid_symbols[EXT_TS_OPEN_ACTIVE]) && consumed) break;
+        if (cur == '<' && (valid_symbols[EXT_LINK_ANGLE_TOKEN] || valid_symbols[EXT_LINK_RADIO_TOKEN]
+             || valid_symbols[EXT_TS_OPEN_ACTIVE] || valid_symbols[EXT_TARGET_TOKEN]
+             || valid_symbols[EXT_TS_DIARY_TOKEN]) && consumed) break;
         if (is_inline_opener(cur)) {
             if (consumed) break;
             s->prev_char = cur;

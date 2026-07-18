@@ -26,7 +26,6 @@ module.exports = grammar({
     $._ts_warning_token,
     $._ts_diary_token,
     $._ts_range_separator,
-    $._citation_token,
     $._citation_open,
     $._citation_style_token,
     $._citation_colon,

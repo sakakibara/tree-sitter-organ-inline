@@ -1270,10 +1270,6 @@
     },
     {
       "type": "SYMBOL",
-      "name": "_citation_token"
-    },
-    {
-      "type": "SYMBOL",
       "name": "_citation_open"
     },
     {
