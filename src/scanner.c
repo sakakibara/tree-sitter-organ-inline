@@ -50,6 +50,7 @@ enum InlineExternal {
     EXT_ENTITY_TOKEN,
     EXT_LATEX_FRAGMENT_TOKEN,
     EXT_INLINE_BABEL_CALL_TOKEN,
+    EXT_BABEL_END_OPEN,
     EXT_COUNT,
 };
 
@@ -1558,6 +1559,19 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
     /* Combined handlers for '<' and '[' that never fail after consuming the bracket */
     if (lexer->lookahead == '<') {
         if (try_angle_or_ts_active(s, lexer, valid_symbols)) return true;
+    }
+    /* `_babel_end_open` is valid only in the state directly after a
+     * babel call's closing paren, so valid_symbols pinpoints it. */
+    if (lexer->lookahead == '[' && valid_symbols[EXT_BABEL_END_OPEN]) {
+        lexer->advance(lexer, false);
+        lexer->mark_end(lexer);
+        while (!lexer->eof(lexer) && lexer->lookahead != '\n'
+               && lexer->lookahead != '[') {
+            if (lexer->lookahead == ']')
+                return emit_token(s, lexer, EXT_BABEL_END_OPEN, '[');
+            lexer->advance(lexer, false);
+        }
+        return emit_pending_as_text(s, lexer, valid_symbols, '[');
     }
     if (lexer->lookahead == '[') {
         if (try_bracket_open(s, lexer, valid_symbols)) return true;

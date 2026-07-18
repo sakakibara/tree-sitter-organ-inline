@@ -46,6 +46,7 @@ module.exports = grammar({
     $._entity_token,
     $._latex_fragment_token,
     $._inline_babel_call_token,
+    $._babel_end_open,
   ],
   extras: _ => [],
   rules: {
@@ -257,7 +258,7 @@ module.exports = grammar({
       '(',
       field('arguments', $.inline_call_args),
       ')',
-      optional(seq('[', field('end_header', $.inline_call_args), ']')),
+      optional(seq($._babel_end_open, field('end_header', $.inline_call_args), ']')),
     ),
 
     inline_call_name: $ => /[A-Za-z][A-Za-z0-9_-]*/,

@@ -64,6 +64,17 @@ call_name[header](args)[results]
   (inline_babel_call
     (inline_call_name)
     (inline_call_args)
-    (inline_call_args))
-  (plain_text)
-  (plain_text))
+    (inline_call_args)
+    (inline_call_args)))
+
+==================
+Inline babel call with results only
+==================
+call_name(args)[results]
+---
+
+(inline_content
+  (inline_babel_call
+    (inline_call_name)
+    (inline_call_args)
+    (inline_call_args)))

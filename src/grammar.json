@@ -1091,8 +1091,8 @@
               "type": "SEQ",
               "members": [
                 {
-                  "type": "STRING",
-                  "value": "["
+                  "type": "SYMBOL",
+                  "name": "_babel_end_open"
                 },
                 {
                   "type": "FIELD",
@@ -1327,6 +1327,10 @@
     {
       "type": "SYMBOL",
       "name": "_inline_babel_call_token"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_babel_end_open"
     }
   ],
   "inline": [],
