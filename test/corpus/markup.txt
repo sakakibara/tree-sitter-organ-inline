@@ -441,3 +441,15 @@ Inline src inside emphasis stays plain text
     (plain_text)
     (plain_text)
     (plain_text)))
+
+==================
+Hyphen before a marker is a valid pre-char
+==================
+a-*x* y
+---
+
+(inline_content
+  (plain_text)
+  (bold
+    (plain_text))
+  (plain_text))

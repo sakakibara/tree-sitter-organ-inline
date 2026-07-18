@@ -128,12 +128,14 @@ static void span_pop(InlineState *s) {
 }
 
 /* Emacs `org-emphasis-regexp-components` pre set: BOL, whitespace, or
- * one of ('"{[ -- always satisfied inside an open span. */
+ * one of ('"{- ; plus a deliberate '[' extension beyond Emacs, locked
+ * by the "Bold inside plain brackets survives" test. Always satisfied
+ * inside an open span. */
 static bool span_pre_ok(const InlineState *s) {
     if (s->span_depth > 0) return true;
     int32_t p = s->prev_char;
     return p == 0 || p == ' ' || p == '\t' || p == '\n'
-        || p == '(' || p == '[' || p == '{' || p == '\'' || p == '"';
+        || p == '(' || p == '[' || p == '{' || p == '\'' || p == '"' || p == '-';
 }
 
 /* Emacs post ("after") set for a close marker, plus the four span
