@@ -1235,6 +1235,52 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
     return emit_token(s, lexer, EXT_SUPERSCRIPT_TOKEN, '^');
 }
 
+/* Pure lookahead: consumes zero or more chars of a macro_argument, per
+ * grammar.js's /(\\[,)]|[^,()}\n])+/ -- an escaped `\,`/`\)` pair, or any
+ * other char outside `,()}` and newline (a bare backslash not followed
+ * by `,`/`)` is itself such a char, so it is consumed and reprocessed). */
+static void skip_macro_argument(TSLexer *lexer) {
+    for (;;) {
+        if (lexer->eof(lexer)) return;
+        int32_t c = lexer->lookahead;
+        if (c == '\n' || c == ',' || c == '(' || c == ')' || c == '}') return;
+        lexer->advance(lexer, false);
+        if (c == '\\' && (lexer->lookahead == ',' || lexer->lookahead == ')'))
+            lexer->advance(lexer, false);
+    }
+}
+
+/* Pure lookahead: does a macro_name, optional `(args)`, then `}}}`
+ * follow here?  Mirrors grammar.js's macro rule shape so try_macro
+ * never opens a token the JS rules would fail to close out. */
+static bool macro_shape_ok(TSLexer *lexer) {
+    int name_n = 0;
+    while (!lexer->eof(lexer) &&
+           (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)
+            || lexer->lookahead == '_' || lexer->lookahead == '-')) {
+        lexer->advance(lexer, false);
+        name_n++;
+    }
+    if (name_n == 0) return false;
+
+    if (!lexer->eof(lexer) && lexer->lookahead == '(') {
+        lexer->advance(lexer, false);
+        skip_macro_argument(lexer);
+        while (!lexer->eof(lexer) && lexer->lookahead == ',') {
+            lexer->advance(lexer, false);
+            skip_macro_argument(lexer);
+        }
+        if (lexer->eof(lexer) || lexer->lookahead != ')') return false;
+        lexer->advance(lexer, false);
+    }
+
+    for (int i = 0; i < 3; i++) {
+        if (lexer->eof(lexer) || lexer->lookahead != '}') return false;
+        lexer->advance(lexer, false);
+    }
+    return true;
+}
+
 static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[EXT_MACRO_TOKEN]) return false;
     if (lexer->lookahead != '{') return false;
@@ -1246,19 +1292,7 @@ static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols)
     lexer->advance(lexer, false);
     /* Cover only `{{{` so JS rules can decompose name + args + `}}}`. */
     lexer->mark_end(lexer);
-    int brace_count = 0;
-    while (!lexer->eof(lexer)) {
-        int32_t c = lexer->lookahead;
-        if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '{');
-        if (c == '}') {
-            brace_count++;
-            lexer->advance(lexer, false);
-            if (brace_count == 3) return emit_token(s, lexer, EXT_MACRO_TOKEN, '{');
-        } else {
-            brace_count = 0;
-            lexer->advance(lexer, false);
-        }
-    }
+    if (macro_shape_ok(lexer)) return emit_token(s, lexer, EXT_MACRO_TOKEN, '{');
     return emit_pending_as_text(s, lexer, valid_symbols, '{');
 }
 

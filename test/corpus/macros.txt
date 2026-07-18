@@ -64,3 +64,33 @@ Escaped comma plus real separator gives two arguments
     (macro_name)
     (macro_argument)
     (macro_argument)))
+
+==================
+Space before macro name is not a macro
+==================
+{{{ x}}}
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Empty macro name is not a macro
+==================
+{{{}}}
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Unclosed macro argument list is not a macro
+==================
+{{{m(}}}
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
