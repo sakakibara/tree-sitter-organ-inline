@@ -87,3 +87,28 @@ LaTeX bracket fragment
 
 (inline_content
   (latex_fragment))
+
+==================
+Inline babel call end header allows a close paren
+==================
+call_f(x)[a)b]
+---
+
+(inline_content
+  (inline_babel_call
+    (inline_call_name)
+    (inline_call_args)
+    (inline_call_args)))
+
+==================
+Unclosed babel call end header keeps the call and demotes the tail to text
+==================
+call_name(args)[unclosed
+---
+
+(inline_content
+  (inline_babel_call
+    (inline_call_name)
+    (inline_call_args))
+  (plain_text)
+  (plain_text))

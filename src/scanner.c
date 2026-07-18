@@ -1134,14 +1134,10 @@ static bool try_inline_babel_call(InlineState *s, TSLexer *lexer, const bool *va
         lexer->advance(lexer, false);
     if (lexer->lookahead != ')') return emit_pending_as_text(s, lexer, valid_symbols, '_');
     lexer->advance(lexer, false);
-    /* optional [results] */
-    if (lexer->lookahead == '[') {
-        lexer->advance(lexer, false);
-        while (!lexer->eof(lexer) && lexer->lookahead != ']' && lexer->lookahead != '\n')
-            lexer->advance(lexer, false);
-        if (lexer->lookahead != ']') return emit_pending_as_text(s, lexer, valid_symbols, '_');
-        lexer->advance(lexer, false);
-    }
+    /* The optional [results] tail is validated separately by
+     * EXT_BABEL_END_OPEN once call_NAME(...) is already committed, so
+     * an unclosed tail demotes only the tail to text instead of the
+     * whole call. */
     return emit_token(s, lexer, EXT_INLINE_BABEL_CALL_TOKEN, '_');
 }
 

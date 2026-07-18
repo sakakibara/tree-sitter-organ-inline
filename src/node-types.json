@@ -293,6 +293,11 @@
     }
   },
   {
+    "type": "inline_call_args",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "inline_call_name",
     "named": true,
     "fields": {}
@@ -424,6 +429,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "inline_src_args",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "inline_src_block",
@@ -1272,14 +1282,6 @@
   },
   {
     "type": "footnote_body",
-    "named": true
-  },
-  {
-    "type": "inline_call_args",
-    "named": true
-  },
-  {
-    "type": "inline_src_args",
     "named": true
   },
   {

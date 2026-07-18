@@ -1190,8 +1190,13 @@
                   "type": "FIELD",
                   "name": "end_header",
                   "content": {
-                    "type": "SYMBOL",
-                    "name": "inline_call_args"
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "_end_header_args"
+                    },
+                    "named": true,
+                    "value": "inline_call_args"
                   }
                 },
                 {
@@ -1214,6 +1219,10 @@
     "inline_call_args": {
       "type": "PATTERN",
       "value": "[^\\]\\n)]*"
+    },
+    "_end_header_args": {
+      "type": "PATTERN",
+      "value": "[^\\]\\n]*"
     },
     "plain_text": {
       "type": "SYMBOL",

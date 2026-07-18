@@ -262,11 +262,14 @@ module.exports = grammar({
       '(',
       field('arguments', $.inline_call_args),
       ')',
-      optional(seq($._babel_end_open, field('end_header', $.inline_call_args), ']')),
+      optional(seq($._babel_end_open, field('end_header', alias($._end_header_args, $.inline_call_args)), ']')),
     ),
 
     inline_call_name: $ => NAME_RE,
     inline_call_args: $ => /[^\]\n)]*/,
+    /* Emacs allows a `)` in the end header (unlike the args/inside_header
+     * groups, which the C scanner has already terminated at `)`). */
+    _end_header_args: $ => /[^\]\n]*/,
 
     plain_text: $ => $._plain_text_token,
   },
