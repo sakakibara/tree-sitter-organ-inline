@@ -151,3 +151,35 @@ note: see this
 
 (inline_content
   (plain_text))
+
+==================
+Regular link with escaped bracket in target
+==================
+[[a\]b]]
+---
+
+(inline_content
+  (link_regular
+    (link_target)))
+
+==================
+Lone bracket inside target degrades to text
+==================
+[[a] and b]]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Empty description degrades to text
+==================
+[[a][]]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))

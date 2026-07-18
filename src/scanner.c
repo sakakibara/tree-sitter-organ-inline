@@ -671,6 +671,33 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
     return emit_pending_as_text(s, lexer, valid_symbols, '<');
 }
 
+/* `[[` consumed and pinned.  Accept exactly the shape the JS rule
+ * lexes: target = 1+ (escape pair | non-]), then either `]]`, or
+ * `][` + 1+ description chars + `]]`. */
+static bool link_regular_shape_ok(TSLexer *lexer) {
+    int part = 0;                     /* 0 = target, 1 = description */
+    for (;;) {
+        int n = 0;
+        for (;;) {
+            int32_t k = lexer->lookahead;
+            if (lexer->eof(lexer) || k == '\n') return false;
+            if (k == ']') break;
+            lexer->advance(lexer, false);
+            if (k == '\\') {
+                if (lexer->eof(lexer) || lexer->lookahead == '\n') return false;
+                lexer->advance(lexer, false);
+            }
+            n++;
+        }
+        if (n == 0) return false;
+        lexer->advance(lexer, false);           /* ']' */
+        if (lexer->lookahead == ']') return true;
+        if (part == 1 || lexer->lookahead != '[') return false;
+        lexer->advance(lexer, false);           /* '[' of `][` */
+        part = 1;
+    }
+}
+
 /* Called when lookahead is '['. Advances past '[', then dispatches. */
 static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (lexer->lookahead != '[') return false;
@@ -696,24 +723,8 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         /* The open token covers `[[`; the JS rule consumes target/description. */
         lexer->advance(lexer, false);  /* second '[' */
         lexer->mark_end(lexer);  /* OPEN token covers `[[` */
-        int rbracket_count = 0;
-        while (!lexer->eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '[');
-            if (c == ']') {
-                rbracket_count++;
-                lexer->advance(lexer, false);
-                if (rbracket_count == 2) {
-                    /* Validation succeeded. mark_end is at end of `[[`,
-                     * so the OPEN token covers `[[` and the lexer
-                     * rewinds to after `[[`. JS rule consumes the rest. */
-                    return emit_token(s, lexer, EXT_LINK_REGULAR_TOKEN, '[');
-                }
-            } else {
-                rbracket_count = 0;
-                lexer->advance(lexer, false);
-            }
-        }
+        if (link_regular_shape_ok(lexer))
+            return emit_token(s, lexer, EXT_LINK_REGULAR_TOKEN, '[');
         return emit_pending_as_text(s, lexer, valid_symbols, '[');
     }
 

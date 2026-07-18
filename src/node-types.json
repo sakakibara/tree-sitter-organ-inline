@@ -204,11 +204,6 @@
     "fields": {}
   },
   {
-    "type": "footnote_body",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "footnote_ref",
     "named": true,
     "fields": {
@@ -412,11 +407,6 @@
         }
       ]
     }
-  },
-  {
-    "type": "inline_src_args",
-    "named": true,
-    "fields": {}
   },
   {
     "type": "inline_src_block",
@@ -1258,11 +1248,19 @@
     "named": false
   },
   {
+    "type": "footnote_body",
+    "named": true
+  },
+  {
     "type": "footnote_label",
     "named": true
   },
   {
     "type": "inline_call_args",
+    "named": true
+  },
+  {
+    "type": "inline_src_args",
     "named": true
   },
   {
