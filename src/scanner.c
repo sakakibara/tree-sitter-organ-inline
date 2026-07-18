@@ -947,7 +947,7 @@ static bool try_inline_src_block(InlineState *s, TSLexer *lexer, const bool *val
         lexer->mark_end(lexer);
     }
     /* Cover only `src_` so JS rules can consume language + args + body. */
-    /* consume language name: 1+ (ALPHA / DIGIT / '_' / '-') */
+    /* consume language name: 1+ (ALPHA / DIGIT / '_' / '-' / '+') */
     if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)
         && lexer->lookahead != '_' && lexer->lookahead != '-'
         && lexer->lookahead != '+')
