@@ -76,7 +76,9 @@ typedef struct {
 } InlineState;
 
 void *tree_sitter_org_inline_external_scanner_create(void) {
-    return calloc(1, sizeof(InlineState));
+    void *p = calloc(1, sizeof(InlineState));
+    if (!p) abort();
+    return p;
 }
 
 void tree_sitter_org_inline_external_scanner_destroy(void *p) { free(p); }
@@ -207,7 +209,8 @@ static const char *const kNonSlashProtocols[] = {
     "mailto", "doi", "id", "news", "file", "info", "help", "elisp",
 };
 
-static bool proto_known_nonslash(const char *p, int n) {
+static bool proto_known_nonslash(const char *p, int n, int cap) {
+    if (n < 1 || n > cap) return false;
     for (size_t i = 0; i < sizeof(kNonSlashProtocols) / sizeof(*kNonSlashProtocols); i++) {
         const char *t = kNonSlashProtocols[i];
         int j = 0;
@@ -225,7 +228,7 @@ static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
     int32_t last = 0;
     while (is_alpha(lexer->lookahead)) {
         if (n < (int)sizeof(buf)) buf[n] = (char)lexer->lookahead;
-        n++;
+        if (n <= (int)sizeof(buf)) n++;
         last = lexer->lookahead;
         lexer->advance(lexer, false);
     }
@@ -237,8 +240,8 @@ static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
             lexer->advance(lexer, false);
             last = '/';
             if (lexer->lookahead == '/') return PT_RUN_YIELD;   /* proto:// */
-            if (proto_known_nonslash(buf, n)) return PT_RUN_YIELD; /* file:/p */
-        } else if (proto_known_nonslash(buf, n)) {
+            if (proto_known_nonslash(buf, n, (int)sizeof(buf))) return PT_RUN_YIELD; /* file:/p */
+        } else if (proto_known_nonslash(buf, n, (int)sizeof(buf))) {
             return PT_RUN_YIELD;                                 /* mailto:x */
         }
     } else if (term == '_') {
@@ -440,7 +443,7 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
         s->prev_char = ':';
         /* A plain link is either `<proto>://<path>` (any protocol) or a
          * registered `<proto>:<path>` type that omits the `//`. */
-        bool is_link = proto_known_nonslash(proto, plen);
+        bool is_link = proto_known_nonslash(proto, plen, (int)sizeof(proto));
         if (!is_link && lexer->lookahead == '/') {
             lexer->advance(lexer, false);
             s->prev_char = '/';
@@ -761,7 +764,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         int digit_count = 0;
         while (!lexer->eof(lexer) && is_digit(lexer->lookahead)) {
             lexer->advance(lexer, false);
-            digit_count++;
+            if (digit_count < 5) digit_count++;
         }
         int32_t after_digits = lexer->lookahead;
         if (want_stats_cookie) {
