@@ -17,3 +17,16 @@ before <<here>> after
   (plain_text)
   (target)
   (plain_text))
+
+==================
+Angle bracket inside target body is not a target
+==================
+<<a<b>>
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))

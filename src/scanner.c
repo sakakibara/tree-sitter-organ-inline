@@ -552,7 +552,7 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             bool body_nonempty = false;
             while (!lexer->eof(lexer)) {
                 int32_t c = lexer->lookahead;
-                if (c == '\n' || c == '[' || c == ']') return emit_pending_as_text(s, lexer, valid_symbols, '<');
+                if (c == '\n' || c == '[' || c == ']' || c == '<') return emit_pending_as_text(s, lexer, valid_symbols, '<');
                 if (c == '>') {
                     lexer->advance(lexer, false);
                     if (lexer->lookahead == '>') {

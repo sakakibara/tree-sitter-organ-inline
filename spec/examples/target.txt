@@ -10,3 +10,5 @@
 - <<not closed
 # Empty body -- per ABNF `1*non-bracket` requires >= 1 char.
 - <<>>
+# Angle bracket in the body -- per ABNF non-bracket excludes `<`.
+- <<a<b>>
