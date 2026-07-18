@@ -121,20 +121,27 @@
   {
     "type": "citation",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "citation_reference",
-          "named": true
-        },
-        {
-          "type": "citation_style",
-          "named": true
-        }
-      ]
+    "fields": {
+      "reference": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "citation_reference",
+            "named": true
+          }
+        ]
+      },
+      "style": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "citation_style",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -150,24 +157,37 @@
   {
     "type": "citation_reference",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "citation_key",
-          "named": true
-        },
-        {
-          "type": "citation_prefix",
-          "named": true
-        },
-        {
-          "type": "citation_suffix",
-          "named": true
-        }
-      ]
+    "fields": {
+      "key": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "citation_key",
+            "named": true
+          }
+        ]
+      },
+      "prefix": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "citation_prefix",
+            "named": true
+          }
+        ]
+      },
+      "suffix": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "citation_suffix",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -997,31 +1017,53 @@
   {
     "type": "timestamp_range_active",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "timestamp_active",
-          "named": true
-        }
-      ]
+    "fields": {
+      "end": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "timestamp_active",
+            "named": true
+          }
+        ]
+      },
+      "start": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "timestamp_active",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
     "type": "timestamp_range_inactive",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "timestamp_inactive",
-          "named": true
-        }
-      ]
+    "fields": {
+      "end": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "timestamp_inactive",
+            "named": true
+          }
+        ]
+      },
+      "start": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "timestamp_inactive",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1202,6 +1244,14 @@
   },
   {
     "type": ":",
+    "named": false
+  },
+  {
+    "type": ">",
+    "named": false
+  },
+  {
+    "type": ">>>",
     "named": false
   },
   {

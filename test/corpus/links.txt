@@ -40,6 +40,18 @@ Radio link
     (link_target)))
 
 ==================
+Radio link body may not contain brackets
+==================
+<<<a[b]>>>
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
 Mixed: text and link
 ==================
 hello [[a]] world

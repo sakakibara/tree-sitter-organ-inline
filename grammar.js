@@ -111,15 +111,20 @@ module.exports = grammar({
     link_plain: $ => field('target',
       alias($._link_plain_token, $.link_target)),
 
-    /* Angle-bracketed link (`<https://example.com>`). The brackets are
-     * part of the token text — consumers can strip them or use the
-     * full text as-is. */
-    link_angle: $ => field('target',
-      alias($._link_angle_token, $.link_target)),
+    /* Scanner validates the full shape and emits a token covering
+     * only the opening delimiter; the target is lexed here so its
+     * text matches the other link kinds (no delimiters). */
+    link_angle: $ => seq(
+      $._link_angle_token,
+      field('target', alias(token.immediate(/[A-Za-z]+:\/\/[^>\n]+/), $.link_target)),
+      '>',
+    ),
 
-    /* Radio link: text matching a defined `<<<radio_target>>>`. */
-    link_radio: $ => field('target',
-      alias($._link_radio_token, $.link_target)),
+    link_radio: $ => seq(
+      $._link_radio_token,
+      field('target', alias(token.immediate(/[^<>\[\]\n]+/), $.link_target)),
+      '>>>',
+    ),
 
     timestamp_active: $ => seq(
       $._ts_open_active,
@@ -157,28 +162,28 @@ module.exports = grammar({
     timestamp_diary:     $ => $._ts_diary_token,
 
     timestamp_range_active: $ => seq(
-      $.timestamp_active,
+      field('start', $.timestamp_active),
       $._ts_range_separator,
-      $.timestamp_active,
+      field('end', $.timestamp_active),
     ),
     timestamp_range_inactive: $ => seq(
-      $.timestamp_inactive,
+      field('start', $.timestamp_inactive),
       $._ts_range_separator,
-      $.timestamp_inactive,
+      field('end', $.timestamp_inactive),
     ),
 
     citation: $ => seq(
       $._citation_open,
-      optional($.citation_style),
+      optional(field('style', $.citation_style)),
       $._citation_colon,
-      $.citation_reference,
-      repeat(seq($._citation_separator, $.citation_reference)),
+      field('reference', $.citation_reference),
+      repeat(seq($._citation_separator, field('reference', $.citation_reference))),
       $._citation_close,
     ),
     citation_reference: $ => seq(
-      optional($.citation_prefix),
-      $.citation_key,
-      optional($.citation_suffix),
+      optional(field('prefix', $.citation_prefix)),
+      field('key', $.citation_key),
+      optional(field('suffix', $.citation_suffix)),
     ),
     citation_style:     $ => $._citation_style_token,
     citation_prefix:    $ => $._citation_text_token,

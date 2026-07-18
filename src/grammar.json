@@ -295,30 +295,62 @@
       }
     },
     "link_angle": {
-      "type": "FIELD",
-      "name": "target",
-      "content": {
-        "type": "ALIAS",
-        "content": {
+      "type": "SEQ",
+      "members": [
+        {
           "type": "SYMBOL",
           "name": "_link_angle_token"
         },
-        "named": true,
-        "value": "link_target"
-      }
+        {
+          "type": "FIELD",
+          "name": "target",
+          "content": {
+            "type": "ALIAS",
+            "content": {
+              "type": "IMMEDIATE_TOKEN",
+              "content": {
+                "type": "PATTERN",
+                "value": "[A-Za-z]+:\\/\\/[^>\\n]+"
+              }
+            },
+            "named": true,
+            "value": "link_target"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        }
+      ]
     },
     "link_radio": {
-      "type": "FIELD",
-      "name": "target",
-      "content": {
-        "type": "ALIAS",
-        "content": {
+      "type": "SEQ",
+      "members": [
+        {
           "type": "SYMBOL",
           "name": "_link_radio_token"
         },
-        "named": true,
-        "value": "link_target"
-      }
+        {
+          "type": "FIELD",
+          "name": "target",
+          "content": {
+            "type": "ALIAS",
+            "content": {
+              "type": "IMMEDIATE_TOKEN",
+              "content": {
+                "type": "PATTERN",
+                "value": "[^<>\\[\\]\\n]+"
+              }
+            },
+            "named": true,
+            "value": "link_target"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">>>"
+        }
+      ]
     },
     "timestamp_active": {
       "type": "SEQ",
@@ -612,16 +644,24 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "SYMBOL",
-          "name": "timestamp_active"
+          "type": "FIELD",
+          "name": "start",
+          "content": {
+            "type": "SYMBOL",
+            "name": "timestamp_active"
+          }
         },
         {
           "type": "SYMBOL",
           "name": "_ts_range_separator"
         },
         {
-          "type": "SYMBOL",
-          "name": "timestamp_active"
+          "type": "FIELD",
+          "name": "end",
+          "content": {
+            "type": "SYMBOL",
+            "name": "timestamp_active"
+          }
         }
       ]
     },
@@ -629,16 +669,24 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "SYMBOL",
-          "name": "timestamp_inactive"
+          "type": "FIELD",
+          "name": "start",
+          "content": {
+            "type": "SYMBOL",
+            "name": "timestamp_inactive"
+          }
         },
         {
           "type": "SYMBOL",
           "name": "_ts_range_separator"
         },
         {
-          "type": "SYMBOL",
-          "name": "timestamp_inactive"
+          "type": "FIELD",
+          "name": "end",
+          "content": {
+            "type": "SYMBOL",
+            "name": "timestamp_inactive"
+          }
         }
       ]
     },
@@ -653,8 +701,12 @@
           "type": "CHOICE",
           "members": [
             {
-              "type": "SYMBOL",
-              "name": "citation_style"
+              "type": "FIELD",
+              "name": "style",
+              "content": {
+                "type": "SYMBOL",
+                "name": "citation_style"
+              }
             },
             {
               "type": "BLANK"
@@ -666,8 +718,12 @@
           "name": "_citation_colon"
         },
         {
-          "type": "SYMBOL",
-          "name": "citation_reference"
+          "type": "FIELD",
+          "name": "reference",
+          "content": {
+            "type": "SYMBOL",
+            "name": "citation_reference"
+          }
         },
         {
           "type": "REPEAT",
@@ -679,8 +735,12 @@
                 "name": "_citation_separator"
               },
               {
-                "type": "SYMBOL",
-                "name": "citation_reference"
+                "type": "FIELD",
+                "name": "reference",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "citation_reference"
+                }
               }
             ]
           }
@@ -698,8 +758,12 @@
           "type": "CHOICE",
           "members": [
             {
-              "type": "SYMBOL",
-              "name": "citation_prefix"
+              "type": "FIELD",
+              "name": "prefix",
+              "content": {
+                "type": "SYMBOL",
+                "name": "citation_prefix"
+              }
             },
             {
               "type": "BLANK"
@@ -707,15 +771,23 @@
           ]
         },
         {
-          "type": "SYMBOL",
-          "name": "citation_key"
+          "type": "FIELD",
+          "name": "key",
+          "content": {
+            "type": "SYMBOL",
+            "name": "citation_key"
+          }
         },
         {
           "type": "CHOICE",
           "members": [
             {
-              "type": "SYMBOL",
-              "name": "citation_suffix"
+              "type": "FIELD",
+              "name": "suffix",
+              "content": {
+                "type": "SYMBOL",
+                "name": "citation_suffix"
+              }
             },
             {
               "type": "BLANK"

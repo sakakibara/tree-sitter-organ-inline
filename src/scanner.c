@@ -573,25 +573,27 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
         }
 
         /* If we're here, lookahead is '<' (third '<' of radio link) */
-        if (!want_link_radio) return emit_pending_as_text(s, lexer, valid_symbols, '<');
-        lexer->advance(lexer, false);  /* third '<' */
-        int gt_count = 0;
+        if (!want_link_radio)
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        lexer->advance(lexer, false);      /* third '<' */
+        lexer->mark_end(lexer);            /* token = `<<<` */
+        bool body = false;
         while (!lexer->eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '<');
-            if (c == '>') {
-                gt_count++;
-                lexer->advance(lexer, false);
-                if (gt_count == 3) {
-                    lexer->mark_end(lexer);
-                    return emit_token(s, lexer, EXT_LINK_RADIO_TOKEN, '>');
-                }
-            } else {
-                gt_count = 0;
-                lexer->advance(lexer, false);
-            }
+            int32_t k = lexer->lookahead;
+            if (k == '\n' || k == '<' || k == '[' || k == ']')
+                return emit_pending_as_text(s, lexer, valid_symbols, '<');
+            if (k == '>') break;
+            lexer->advance(lexer, false);
+            body = true;
         }
-        return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        if (!body)
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        for (int i = 0; i < 3; i++) {
+            if (lexer->lookahead != '>')
+                return emit_pending_as_text(s, lexer, valid_symbols, '<');
+            lexer->advance(lexer, false);
+        }
+        return emit_token(s, lexer, EXT_LINK_RADIO_TOKEN, '<');
     }
 
     /* Diary timestamp: `<%%(SEXP)>` — sexp form per Emacs `org-element`.
@@ -650,26 +652,28 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
 
     /* Angle link: '<' + alpha + ':' + '//' */
     if (is_alpha(lexer->lookahead) && want_link_angle) {
-        bool got_proto = false;
-        while (!lexer->eof(lexer) && is_alpha(lexer->lookahead)) {
-            lexer->advance(lexer, false);
-            got_proto = true;
-        }
-        if (!got_proto || lexer->lookahead != ':') return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        while (is_alpha(lexer->lookahead)) lexer->advance(lexer, false);
+        if (lexer->lookahead != ':')
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
         lexer->advance(lexer, false);
-        if (lexer->lookahead != '/') return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        if (lexer->lookahead != '/')
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
         lexer->advance(lexer, false);
-        if (lexer->lookahead != '/') return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        if (lexer->lookahead != '/')
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
         lexer->advance(lexer, false);
+        bool body = false;
         while (!lexer->eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '<');
-            if (c == '>') {
-                lexer->advance(lexer, false);
-                lexer->mark_end(lexer);
-                return emit_token(s, lexer, EXT_LINK_ANGLE_TOKEN, '>');
+            int32_t k = lexer->lookahead;
+            if (k == '\n')
+                return emit_pending_as_text(s, lexer, valid_symbols, '<');
+            if (k == '>') {
+                if (!body)
+                    return emit_pending_as_text(s, lexer, valid_symbols, '<');
+                return emit_token(s, lexer, EXT_LINK_ANGLE_TOKEN, '<');
             }
             lexer->advance(lexer, false);
+            body = true;
         }
         return emit_pending_as_text(s, lexer, valid_symbols, '<');
     }
