@@ -53,6 +53,14 @@ module.exports = grammar({
     inline_content: $ => repeat($._inline_object),
 
     _inline_object: $ => choice(
+      $._span_object,
+      $.inline_src_block,
+      $.inline_babel_call,
+    ),
+
+    /* Inline src blocks and babel calls are top-level-only by design;
+     * emphasis spans exclude them so grammar and scanner agree. */
+    _span_object: $ => choice(
       $.bold, $.italic, $.underline, $.strike,
       $.verbatim, $.code,
       $.link_regular, $.link_plain, $.link_angle, $.link_radio,
@@ -60,7 +68,6 @@ module.exports = grammar({
       $.timestamp_active, $.timestamp_inactive, $.timestamp_diary,
       $.citation,
       $.macro,
-      $.inline_src_block,
       $.export_snippet,
       $.footnote_ref,
       $.target,
@@ -70,14 +77,13 @@ module.exports = grammar({
       $.superscript,
       $.entity,
       $.latex_fragment,
-      $.inline_babel_call,
       $.plain_text,
     ),
 
-    bold:      $ => seq($._bold_open,      repeat($._inline_object), $._bold_close),
-    italic:    $ => seq($._italic_open,    repeat($._inline_object), $._italic_close),
-    underline: $ => seq($._underline_open, repeat($._inline_object), $._underline_close),
-    strike:    $ => seq($._strike_open,    repeat($._inline_object), $._strike_close),
+    bold:      $ => seq($._bold_open,      repeat($._span_object), $._bold_close),
+    italic:    $ => seq($._italic_open,    repeat($._span_object), $._italic_close),
+    underline: $ => seq($._underline_open, repeat($._span_object), $._underline_close),
+    strike:    $ => seq($._strike_open,    repeat($._span_object), $._strike_close),
 
     verbatim: $ => $._verbatim_token,
     code:     $ => $._code_token,

@@ -429,3 +429,15 @@ Seventeenth nested marker is literal text
                                   (plain_text)
                                   (plain_text)
                                   (plain_text))))))))))))))))))
+
+==================
+Inline src inside emphasis stays plain text
+==================
+*a src_c{x} b*
+---
+
+(inline_content
+  (bold
+    (plain_text)
+    (plain_text)
+    (plain_text)))

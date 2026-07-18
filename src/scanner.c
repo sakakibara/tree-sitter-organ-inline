@@ -247,12 +247,18 @@ static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
             return PT_RUN_YIELD;                                 /* mailto:x */
         }
     } else if (term == '_') {
-        if (valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]
-            && n == 3 && buf[0] == 's' && buf[1] == 'r' && buf[2] == 'c')
-            return PT_RUN_YIELD;
-        if (valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN]
-            && n == 4 && buf[0] == 'c' && buf[1] == 'a' && buf[2] == 'l' && buf[3] == 'l')
-            return PT_RUN_YIELD;
+        bool is_src  = n == 3 && buf[0] == 's' && buf[1] == 'r' && buf[2] == 'c';
+        bool is_call = n == 4 && buf[0] == 'c' && buf[1] == 'a'
+                    && buf[2] == 'l' && buf[3] == 'l';
+        if (is_src && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]) return PT_RUN_YIELD;
+        if (is_call && valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN]) return PT_RUN_YIELD;
+        if (is_src || is_call) {
+            /* Construct gated off here: keep the whole prefix,
+             * underscore included, as one word of text so the
+             * subscript path cannot split it. */
+            lexer->advance(lexer, false);
+            last = '_';
+        }
     }
     s->prev_char = last;
     return PT_RUN_NONE;
@@ -1718,7 +1724,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
         if (cur == '_' && valid_symbols[EXT_SUBSCRIPT_TOKEN] && consumed) break;
         if (cur == '=' && valid_symbols[EXT_VERBATIM_TOKEN] && consumed) break;
         if (cur == '~' && valid_symbols[EXT_CODE_TOKEN] && consumed) break;
-        if (cur == 's' && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN] && consumed) {
+        if (cur == 's' && s->span_depth == 0 && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN] && consumed) {
             lexer->mark_end(lexer);
             lexer->advance(lexer, false);
             bool is_src = false;
@@ -1733,7 +1739,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             consumed = true;
             continue;
         }
-        if (cur == 'c' && valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN] && consumed) {
+        if (cur == 'c' && s->span_depth == 0 && valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN] && consumed) {
             lexer->mark_end(lexer);
             lexer->advance(lexer, false);
             bool is_call = false;

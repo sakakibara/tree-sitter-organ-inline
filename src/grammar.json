@@ -14,6 +14,23 @@
       "members": [
         {
           "type": "SYMBOL",
+          "name": "_span_object"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "inline_src_block"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "inline_babel_call"
+        }
+      ]
+    },
+    "_span_object": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
           "name": "bold"
         },
         {
@@ -82,10 +99,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "inline_src_block"
-        },
-        {
-          "type": "SYMBOL",
           "name": "export_snippet"
         },
         {
@@ -122,10 +135,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "inline_babel_call"
-        },
-        {
-          "type": "SYMBOL",
           "name": "plain_text"
         }
       ]
@@ -141,7 +150,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "_inline_object"
+            "name": "_span_object"
           }
         },
         {
@@ -161,7 +170,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "_inline_object"
+            "name": "_span_object"
           }
         },
         {
@@ -181,7 +190,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "_inline_object"
+            "name": "_span_object"
           }
         },
         {
@@ -201,7 +210,7 @@
           "type": "REPEAT",
           "content": {
             "type": "SYMBOL",
-            "name": "_inline_object"
+            "name": "_span_object"
           }
         },
         {

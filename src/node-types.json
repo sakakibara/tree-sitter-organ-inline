@@ -32,14 +32,6 @@
           "named": true
         },
         {
-          "type": "inline_babel_call",
-          "named": true
-        },
-        {
-          "type": "inline_src_block",
-          "named": true
-        },
-        {
           "type": "italic",
           "named": true
         },
@@ -482,14 +474,6 @@
           "named": true
         },
         {
-          "type": "inline_babel_call",
-          "named": true
-        },
-        {
-          "type": "inline_src_block",
-          "named": true
-        },
-        {
           "type": "italic",
           "named": true
         },
@@ -741,14 +725,6 @@
         },
         {
           "type": "footnote_ref",
-          "named": true
-        },
-        {
-          "type": "inline_babel_call",
-          "named": true
-        },
-        {
-          "type": "inline_src_block",
           "named": true
         },
         {
@@ -1118,14 +1094,6 @@
         },
         {
           "type": "footnote_ref",
-          "named": true
-        },
-        {
-          "type": "inline_babel_call",
-          "named": true
-        },
-        {
-          "type": "inline_src_block",
           "named": true
         },
         {
