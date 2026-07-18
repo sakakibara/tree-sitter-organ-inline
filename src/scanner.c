@@ -379,6 +379,78 @@ static bool scan_plain_url_path(TSLexer *lexer, int32_t *last) {
     return valid_final;
 }
 
+/* True iff the input continues with `rest` and then `_`.  Advances
+ * over whatever it inspects; callers pin mark_end beforehand. */
+static bool run_continues_construct(TSLexer *lexer, const char *rest) {
+    for (const char *p = rest; *p; p++) {
+        if (lexer->lookahead != (int32_t)*p) return false;
+        lexer->advance(lexer, false);
+    }
+    return lexer->lookahead == '_';
+}
+
+static bool scan_plain_text_run(InlineState *s, TSLexer *lexer,
+                                const bool *valid_symbols, bool consumed) {
+    if (!valid_symbols[EXT_PLAIN_TEXT_TOKEN]) return false;
+    while (!lexer->eof(lexer)) {
+        int32_t cur = lexer->lookahead;
+        /* Yield before a `proto://` / `src_` / `call_` at a word boundary
+         * so the next scan dispatches the construct.  Plain links are
+         * only dispatched at span_depth==0; inside a span we let the run
+         * stay as plain text (consistent with try_link_plain's gate). */
+        if (consumed && cur >= 'a' && cur <= 'z' && word_boundary_pre(s->prev_char)) {
+            lexer->mark_end(lexer);
+            if (scan_boundary_alpha_run(s, lexer, valid_symbols,
+                                        s->span_depth == 0) == PT_RUN_YIELD)
+                return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+            continue;
+        }
+        if (cur == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_OPEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN]) && consumed) break;
+        if (cur == '{' && valid_symbols[EXT_MACRO_TOKEN] && consumed) break;
+        if (cur == '@' && valid_symbols[EXT_EXPORT_SNIPPET_TOKEN] && consumed) break;
+        if (cur == '\\' && (valid_symbols[EXT_LINE_BREAK_TOKEN] || valid_symbols[EXT_ENTITY_TOKEN] || valid_symbols[EXT_LATEX_FRAGMENT_TOKEN]) && consumed) break;
+        if (cur == '$' && valid_symbols[EXT_LATEX_FRAGMENT_TOKEN] && consumed) break;
+        if (cur == '^' && valid_symbols[EXT_SUPERSCRIPT_TOKEN] && consumed) break;
+        if (cur == '_' && valid_symbols[EXT_SUBSCRIPT_TOKEN] && consumed) break;
+        if (cur == '=' && valid_symbols[EXT_VERBATIM_TOKEN] && consumed) break;
+        if (cur == '~' && valid_symbols[EXT_CODE_TOKEN] && consumed) break;
+        if (cur == 's' && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]
+            && s->span_depth == 0 && consumed) {
+            lexer->mark_end(lexer);
+            lexer->advance(lexer, false);
+            if (run_continues_construct(lexer, "rc"))
+                return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+            consumed = true;
+            continue;
+        }
+        if (cur == 'c' && valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN]
+            && s->span_depth == 0 && consumed) {
+            lexer->mark_end(lexer);
+            lexer->advance(lexer, false);
+            if (run_continues_construct(lexer, "all"))
+                return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+            consumed = true;
+            continue;
+        }
+        if (cur == '<' && (valid_symbols[EXT_LINK_ANGLE_TOKEN] || valid_symbols[EXT_LINK_RADIO_TOKEN]
+             || valid_symbols[EXT_TS_OPEN_ACTIVE] || valid_symbols[EXT_TARGET_TOKEN]
+             || valid_symbols[EXT_TS_DIARY_TOKEN]) && consumed) break;
+        if (is_inline_opener(cur)) {
+            if (consumed) break;
+            s->prev_char = cur;
+            lexer->advance(lexer, false);
+            consumed = true;
+            continue;
+        }
+        s->prev_char = cur;
+        lexer->advance(lexer, false);
+        consumed = true;
+    }
+    if (!consumed) return false;
+    lexer->mark_end(lexer);
+    return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+}
+
 static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[EXT_LINK_PLAIN_TOKEN]) return false;
     lexer->mark_end(lexer);
@@ -399,15 +471,8 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
             && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]) {
             lexer->mark_end(lexer);
             lexer->advance(lexer, false);
-            bool is_src = false;
-            if (lexer->lookahead == 'r') {
-                lexer->advance(lexer, false);
-                if (lexer->lookahead == 'c') {
-                    lexer->advance(lexer, false);
-                    if (lexer->lookahead == '_') is_src = true;
-                }
-            }
-            if (is_src) return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+            if (run_continues_construct(lexer, "rc"))
+                return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
             if (plen < (int)sizeof(proto)) proto[plen++] = 's';
             got_proto = true;
             continue;
@@ -416,18 +481,8 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
             && valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN]) {
             lexer->mark_end(lexer);
             lexer->advance(lexer, false);
-            bool is_call = false;
-            if (lexer->lookahead == 'a') {
-                lexer->advance(lexer, false);
-                if (lexer->lookahead == 'l') {
-                    lexer->advance(lexer, false);
-                    if (lexer->lookahead == 'l') {
-                        lexer->advance(lexer, false);
-                        if (lexer->lookahead == '_') is_call = true;
-                    }
-                }
-            }
-            if (is_call) return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+            if (run_continues_construct(lexer, "all"))
+                return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
             if (plen < (int)sizeof(proto)) proto[plen++] = 'c';
             got_proto = true;
             continue;
@@ -455,69 +510,7 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
         if (is_link && scan_plain_url_path(lexer, &url_last))
             return emit_token(s, lexer, EXT_LINK_PLAIN_TOKEN, url_last);
     }
-    if (!valid_symbols[EXT_PLAIN_TEXT_TOKEN]) return false;
-    while (!lexer->eof(lexer)) {
-        int32_t c = lexer->lookahead;
-        /* Yield before a `proto://` / `src_` / `call_` that begins at a
-         * word boundary, so the next scan dispatches the construct
-         * instead of swallowing it as plain text.  try_link_plain is
-         * only dispatched at span_depth==0, so link detection here is
-         * always allowed. */
-        if (c >= 'a' && c <= 'z' && word_boundary_pre(s->prev_char)) {
-            lexer->mark_end(lexer);
-            if (scan_boundary_alpha_run(s, lexer, valid_symbols, true) == PT_RUN_YIELD)
-                return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
-            continue;
-        }
-        if (c == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_OPEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN])) break;
-        if (c == '{' && valid_symbols[EXT_MACRO_TOKEN]) break;
-        if (c == '@' && valid_symbols[EXT_EXPORT_SNIPPET_TOKEN]) break;
-        if (c == '\\' && (valid_symbols[EXT_LINE_BREAK_TOKEN] || valid_symbols[EXT_ENTITY_TOKEN] || valid_symbols[EXT_LATEX_FRAGMENT_TOKEN])) break;
-        if (c == '$' && valid_symbols[EXT_LATEX_FRAGMENT_TOKEN]) break;
-        if (c == '^' && valid_symbols[EXT_SUPERSCRIPT_TOKEN]) break;
-        if (c == '_' && valid_symbols[EXT_SUBSCRIPT_TOKEN]) break;
-        if (c == '=' && valid_symbols[EXT_VERBATIM_TOKEN]) break;
-        if (c == '~' && valid_symbols[EXT_CODE_TOKEN]) break;
-        if (c == '<' && (valid_symbols[EXT_LINK_ANGLE_TOKEN] || valid_symbols[EXT_LINK_RADIO_TOKEN]
-             || valid_symbols[EXT_TS_OPEN_ACTIVE] || valid_symbols[EXT_TARGET_TOKEN]
-             || valid_symbols[EXT_TS_DIARY_TOKEN])) break;
-        if (c == 's' && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN]) {
-            lexer->mark_end(lexer);
-            lexer->advance(lexer, false);
-            bool is_src = false;
-            if (lexer->lookahead == 'r') {
-                lexer->advance(lexer, false);
-                if (lexer->lookahead == 'c') {
-                    lexer->advance(lexer, false);
-                    if (lexer->lookahead == '_') is_src = true;
-                }
-            }
-            if (is_src) return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
-            continue;
-        }
-        if (c == 'c' && valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN]) {
-            lexer->mark_end(lexer);
-            lexer->advance(lexer, false);
-            bool is_call = false;
-            if (lexer->lookahead == 'a') {
-                lexer->advance(lexer, false);
-                if (lexer->lookahead == 'l') {
-                    lexer->advance(lexer, false);
-                    if (lexer->lookahead == 'l') {
-                        lexer->advance(lexer, false);
-                        if (lexer->lookahead == '_') is_call = true;
-                    }
-                }
-            }
-            if (is_call) return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
-            continue;
-        }
-        if (is_inline_opener(c)) break;
-        s->prev_char = c;
-        lexer->advance(lexer, false);
-    }
-    lexer->mark_end(lexer);
-    return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+    return scan_plain_text_run(s, lexer, valid_symbols, true);
 }
 
 /* --- Bracket dispatchers ------------------------------------------------
@@ -1680,75 +1673,5 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
     /* Subscript: placed AFTER span openers so it doesn't interfere with underline */
     if (lexer->lookahead == '_' && try_subscript(s, lexer, valid_symbols)) return true;
 
-    if (!valid_symbols[EXT_PLAIN_TEXT_TOKEN]) return false;
-    bool consumed = false;
-    while (!lexer->eof(lexer)) {
-        int32_t cur = lexer->lookahead;
-        /* Yield before a `proto://` / `src_` / `call_` at a word boundary
-         * so the next scan dispatches the construct.  Plain links are
-         * only dispatched at span_depth==0; inside a span we let the run
-         * stay as plain text (consistent with try_link_plain's gate). */
-        if (consumed && cur >= 'a' && cur <= 'z' && word_boundary_pre(s->prev_char)) {
-            lexer->mark_end(lexer);
-            if (scan_boundary_alpha_run(s, lexer, valid_symbols,
-                                        s->span_depth == 0) == PT_RUN_YIELD)
-                return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
-            continue;
-        }
-        if (cur == '[' && (valid_symbols[EXT_LINK_REGULAR_TOKEN] || valid_symbols[EXT_TS_OPEN_INACTIVE] || valid_symbols[EXT_CITATION_OPEN] || valid_symbols[EXT_FOOTNOTE_REF_TOKEN] || valid_symbols[EXT_STATISTICS_COOKIE_TOKEN]) && consumed) break;
-        if (cur == '{' && valid_symbols[EXT_MACRO_TOKEN] && consumed) break;
-        if (cur == '@' && valid_symbols[EXT_EXPORT_SNIPPET_TOKEN] && consumed) break;
-        if (cur == '\\' && (valid_symbols[EXT_LINE_BREAK_TOKEN] || valid_symbols[EXT_ENTITY_TOKEN] || valid_symbols[EXT_LATEX_FRAGMENT_TOKEN]) && consumed) break;
-        if (cur == '$' && valid_symbols[EXT_LATEX_FRAGMENT_TOKEN] && consumed) break;
-        if (cur == '^' && valid_symbols[EXT_SUPERSCRIPT_TOKEN] && consumed) break;
-        if (cur == '_' && valid_symbols[EXT_SUBSCRIPT_TOKEN] && consumed) break;
-        if (cur == '=' && valid_symbols[EXT_VERBATIM_TOKEN] && consumed) break;
-        if (cur == '~' && valid_symbols[EXT_CODE_TOKEN] && consumed) break;
-        if (cur == 's' && s->span_depth == 0 && valid_symbols[EXT_INLINE_SRC_BLOCK_TOKEN] && consumed) {
-            lexer->mark_end(lexer);
-            lexer->advance(lexer, false);
-            bool is_src = false;
-            if (lexer->lookahead == 'r') {
-                lexer->advance(lexer, false);
-                if (lexer->lookahead == 'c') {
-                    lexer->advance(lexer, false);
-                    if (lexer->lookahead == '_') is_src = true;
-                }
-            }
-            if (is_src) return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
-            consumed = true;
-            continue;
-        }
-        if (cur == 'c' && s->span_depth == 0 && valid_symbols[EXT_INLINE_BABEL_CALL_TOKEN] && consumed) {
-            lexer->mark_end(lexer);
-            lexer->advance(lexer, false);
-            bool is_call = false;
-            static const char kCall2[] = "all_";
-            bool match = true;
-            for (int i = 0; i < 4 && match; i++) {
-                if (lexer->lookahead != (int32_t)kCall2[i]) match = false;
-                else lexer->advance(lexer, false);
-            }
-            is_call = match;
-            if (is_call) return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
-            consumed = true;
-            continue;
-        }
-        if (cur == '<' && (valid_symbols[EXT_LINK_ANGLE_TOKEN] || valid_symbols[EXT_LINK_RADIO_TOKEN]
-             || valid_symbols[EXT_TS_OPEN_ACTIVE] || valid_symbols[EXT_TARGET_TOKEN]
-             || valid_symbols[EXT_TS_DIARY_TOKEN]) && consumed) break;
-        if (is_inline_opener(cur)) {
-            if (consumed) break;
-            s->prev_char = cur;
-            lexer->advance(lexer, false);
-            consumed = true;
-            continue;
-        }
-        s->prev_char = cur;
-        lexer->advance(lexer, false);
-        consumed = true;
-    }
-    if (!consumed) return false;
-    lexer->mark_end(lexer);
-    return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, s->prev_char);
+    return scan_plain_text_run(s, lexer, valid_symbols, false);
 }
