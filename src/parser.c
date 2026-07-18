@@ -4558,7 +4558,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
   eof = lexer->eof(lexer);
   switch (state) {
     case 0:
-      if (eof) ADVANCE(14);
+      if (eof) ADVANCE(15);
       ADVANCE_MAP(
         '(', 19,
         ')', 21,
@@ -4592,15 +4592,15 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
           lookahead != ',') ADVANCE(25);
       END_STATE();
     case 3:
-      if (lookahead == '[') ADVANCE(15);
-      if (lookahead == ']') ADVANCE(16);
+      if (lookahead == '[') ADVANCE(16);
+      if (lookahead == ']') ADVANCE(17);
       END_STATE();
     case 4:
-      if (lookahead == '\\') ADVANCE(18);
+      if (lookahead == '\\') ADVANCE(14);
       if (lookahead != 0 &&
           lookahead != '\n' &&
           lookahead != '\\' &&
-          lookahead != ']') ADVANCE(17);
+          lookahead != ']') ADVANCE(18);
       END_STATE();
     case 5:
       if (lookahead == ']') ADVANCE(3);
@@ -4652,27 +4652,25 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
           lookahead != '}') ADVANCE(9);
       END_STATE();
     case 14:
-      ACCEPT_TOKEN(ts_builtin_sym_end);
+      if (lookahead != 0 &&
+          lookahead != '\n') ADVANCE(18);
       END_STATE();
     case 15:
-      ACCEPT_TOKEN(anon_sym_RBRACK_LBRACK);
+      ACCEPT_TOKEN(ts_builtin_sym_end);
       END_STATE();
     case 16:
-      ACCEPT_TOKEN(anon_sym_RBRACK_RBRACK);
+      ACCEPT_TOKEN(anon_sym_RBRACK_LBRACK);
       END_STATE();
     case 17:
-      ACCEPT_TOKEN(aux_sym_link_target_token1);
-      if (lookahead == '\\') ADVANCE(18);
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\\' &&
-          lookahead != ']') ADVANCE(17);
+      ACCEPT_TOKEN(anon_sym_RBRACK_RBRACK);
       END_STATE();
     case 18:
       ACCEPT_TOKEN(aux_sym_link_target_token1);
-      if (lookahead == '\\') ADVANCE(18);
+      if (lookahead == '\\') ADVANCE(14);
       if (lookahead != 0 &&
-          lookahead != '\n') ADVANCE(17);
+          lookahead != '\n' &&
+          lookahead != '\\' &&
+          lookahead != ']') ADVANCE(18);
       END_STATE();
     case 19:
       ACCEPT_TOKEN(anon_sym_LPAREN);
@@ -4717,8 +4715,8 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 28:
       ACCEPT_TOKEN(anon_sym_RBRACK);
-      if (lookahead == '[') ADVANCE(15);
-      if (lookahead == ']') ADVANCE(16);
+      if (lookahead == '[') ADVANCE(16);
+      if (lookahead == ']') ADVANCE(17);
       END_STATE();
     case 29:
       ACCEPT_TOKEN(anon_sym_LBRACE);

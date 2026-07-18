@@ -92,12 +92,14 @@ module.exports = grammar({
       ']]',
     ),
 
-    /* Link target: escape pairs (`\]` stays inside the target) or any
-     * char but `]`/newline, then stops at an unescaped `]`. Description
-     * is the same shape but non-empty. The C scanner's validation
-     * guarantees the full `[[...]]` / `[[...][...]]` shape exists. */
-    link_target:      $ => /(\\[^\n]|[^\]\n])+/,
-    link_description: $ => /(\\[^\n]|[^\]\n])+/,
+    /* Link target: a backslash always escapes the following char (stays
+     * inside the target, whatever it is), and a bare backslash never
+     * terminates or stands alone -- that's what excludes it from the
+     * second alternative. Description is the same shape but non-empty.
+     * The C scanner's validation guarantees the full `[[...]]` /
+     * `[[...][...]]` shape exists. */
+    link_target:      $ => /(\\[^\n]|[^\]\\\n])+/,
+    link_description: $ => /(\\[^\n]|[^\]\\\n])+/,
 
     /* Plain URL link (`https://example.com`). Single token, but we
      * alias it as a `target` field for consistency with link_regular. */

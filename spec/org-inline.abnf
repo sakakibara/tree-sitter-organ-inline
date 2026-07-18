@@ -82,10 +82,10 @@ plain-char      =  %x20 / %x21-29 / %x2C-2E / %x30-3A / %x3F-7B / %x7C-7E / %x80
 
 link-regular     =  "[[" link-target [ "][" link-description ] "]]"
 link-target      =  1*(target-char / target-escape)
-target-char      =  %x20-5C / %x5E-7E / %x80-FF       ; any byte except `]`
-target-escape    =  "\\" %x5D                          ; \] inside target
+target-char      =  %x20-5B / %x5E-7E / %x80-FF       ; any byte except `\` `]`
+target-escape    =  "\\" non-line                      ; backslash escapes the following byte
 link-description =  1*(desc-char / target-escape)
-desc-char        =  %x20-5C / %x5E-7E / %x80-FF
+desc-char        =  %x20-5B / %x5E-7E / %x80-FF        ; any byte except `\` `]`
 
 ; Two forms, matching Emacs `org-link-plain-re`:
 ;   any scheme with `://`, or a registered scheme without `//`.

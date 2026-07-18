@@ -716,9 +716,8 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
     /* Regular link: '[[...]]'. We emit a ZERO-WIDTH validator token —
      * the JS rule consumes the literal `[[`, target text, optional
      * `][description]`, and `]]` so each component is a named node.
-     * The validation here advances through the candidate to verify
-     * `]]` exists before end-of-line; on failure tree-sitter restores
-     * the lexer position. */
+     * link_regular_shape_ok validates the escape-aware target/description
+     * shape below; on failure tree-sitter restores the lexer position. */
     if (lexer->lookahead == '[' && want_link_regular) {
         /* The open token covers `[[`; the JS rule consumes target/description. */
         lexer->advance(lexer, false);  /* second '[' */

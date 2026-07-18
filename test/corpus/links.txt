@@ -183,3 +183,25 @@ Empty description degrades to text
   (plain_text)
   (plain_text)
   (plain_text))
+
+==================
+Doubled backslash before bracket degrades to text
+==================
+[[\\]x]]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Escaped backslash inside a target
+==================
+[[a\\b]]
+---
+
+(inline_content
+  (link_regular
+    (link_target)))
