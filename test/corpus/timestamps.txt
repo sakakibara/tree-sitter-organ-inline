@@ -87,3 +87,96 @@ Six-letter word after date is not a dayname
     (ts_date)
     (ERROR
       (UNEXPECTED ' '))))
+
+==================
+Active timestamp range
+==================
+<2026-04-28>--<2026-04-30>
+---
+
+(inline_content
+  (timestamp_range_active
+    (timestamp_active
+      (ts_date))
+    (timestamp_active
+      (ts_date))))
+
+==================
+Inactive timestamp range
+==================
+[2026-04-28]--[2026-04-30]
+---
+
+(inline_content
+  (timestamp_range_inactive
+    (timestamp_inactive
+      (ts_date))
+    (timestamp_inactive
+      (ts_date))))
+
+==================
+Diary timestamp
+==================
+<%%(diary-float t 4 2)>
+---
+
+(inline_content
+  (timestamp_diary))
+
+==================
+Repeater and warning together
+==================
+<2026-04-28 Tue +1w -2d>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_dayname)
+    (ts_repeater)
+    (ts_warning)))
+
+==================
+Restart repeater
+==================
+<2026-04-28 .+1w>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_repeater)))
+
+==================
+Cumulative repeater
+==================
+<2026-04-28 ++2d>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_repeater)))
+
+==================
+Repeater with alarm
+==================
+<2026-04-28 .+1d/2d>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_repeater)
+    (ts_repeater_alarm)))
+
+==================
+Time without dayname
+==================
+<2026-04-28 09:00>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_time)))

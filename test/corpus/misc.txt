@@ -275,3 +275,22 @@ _+x+_
   (underline
     (strike
       (plain_text))))
+
+==================
+Bare percent cookie
+==================
+[%]
+---
+
+(inline_content
+  (statistics_cookie))
+
+==================
+Line break at end of line
+==================
+end\\
+---
+
+(inline_content
+  (plain_text)
+  (line_break))

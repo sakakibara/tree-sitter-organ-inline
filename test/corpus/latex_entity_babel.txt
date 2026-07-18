@@ -78,3 +78,12 @@ call_name(args)[results]
     (inline_call_name)
     (inline_call_args)
     (inline_call_args)))
+
+==================
+LaTeX bracket fragment
+==================
+\[x + y\]
+---
+
+(inline_content
+  (latex_fragment))
