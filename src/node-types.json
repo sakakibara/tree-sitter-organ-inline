@@ -204,6 +204,11 @@
     "fields": {}
   },
   {
+    "type": "footnote_label",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "footnote_ref",
     "named": true,
     "fields": {
@@ -414,7 +419,7 @@
     "fields": {
       "body": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "inline_src_body",
@@ -1249,10 +1254,6 @@
   },
   {
     "type": "footnote_body",
-    "named": true
-  },
-  {
-    "type": "footnote_label",
     "named": true
   },
   {

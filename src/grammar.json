@@ -760,42 +760,45 @@
                   "type": "CHOICE",
                   "members": [
                     {
-                      "type": "SEQ",
-                      "members": [
-                        {
-                          "type": "FIELD",
-                          "name": "argument",
-                          "content": {
-                            "type": "SYMBOL",
-                            "name": "macro_argument"
-                          }
-                        },
-                        {
-                          "type": "REPEAT",
-                          "content": {
-                            "type": "SEQ",
-                            "members": [
-                              {
-                                "type": "STRING",
-                                "value": ","
-                              },
-                              {
-                                "type": "FIELD",
-                                "name": "argument",
-                                "content": {
-                                  "type": "SYMBOL",
-                                  "name": "macro_argument"
-                                }
-                              }
-                            ]
-                          }
-                        }
-                      ]
+                      "type": "FIELD",
+                      "name": "argument",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "macro_argument"
+                      }
                     },
                     {
                       "type": "BLANK"
                     }
                   ]
+                },
+                {
+                  "type": "REPEAT",
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": ","
+                      },
+                      {
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "FIELD",
+                            "name": "argument",
+                            "content": {
+                              "type": "SYMBOL",
+                              "name": "macro_argument"
+                            }
+                          },
+                          {
+                            "type": "BLANK"
+                          }
+                        ]
+                      }
+                    ]
+                  }
                 },
                 {
                   "type": "STRING",
@@ -816,11 +819,11 @@
     },
     "macro_name": {
       "type": "PATTERN",
-      "value": "[A-Za-z][A-Za-z0-9_-]*"
+      "value": "[A-Za-z0-9_-]+"
     },
     "macro_argument": {
       "type": "PATTERN",
-      "value": "[^,)]+"
+      "value": "(\\\\[,)]|[^,()}\\n])+"
     },
     "inline_src_block": {
       "type": "SEQ",
@@ -871,12 +874,20 @@
           "value": "{"
         },
         {
-          "type": "FIELD",
-          "name": "body",
-          "content": {
-            "type": "SYMBOL",
-            "name": "inline_src_body"
-          }
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "body",
+              "content": {
+                "type": "SYMBOL",
+                "name": "inline_src_body"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         },
         {
           "type": "STRING",
@@ -886,7 +897,7 @@
     },
     "inline_src_language": {
       "type": "PATTERN",
-      "value": "[A-Za-z][A-Za-z0-9_+-]*"
+      "value": "[A-Za-z0-9_+-]+"
     },
     "inline_src_args": {
       "type": "PATTERN",
@@ -894,7 +905,7 @@
     },
     "inline_src_body": {
       "type": "PATTERN",
-      "value": "[^}\\n]*"
+      "value": "(\\\\\\}|[^}\\n])+"
     },
     "export_snippet": {
       "type": "SYMBOL",
@@ -1117,7 +1128,7 @@
     },
     "inline_call_name": {
       "type": "PATTERN",
-      "value": "[A-Za-z][A-Za-z0-9_-]*"
+      "value": "[A-Za-z0-9_-]+"
     },
     "inline_call_args": {
       "type": "PATTERN",

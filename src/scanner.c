@@ -816,6 +816,16 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
             lexer->advance(lexer, false);
         }
         lexer->mark_end(lexer);  /* _citation_open covers `[cite` */
+        if (lexer->lookahead == '/') {
+            lexer->advance(lexer, false);
+            if (!is_alpha(lexer->lookahead))
+                return emit_pending_as_text(s, lexer, valid_symbols, 'e');
+            while (is_alpha(lexer->lookahead) || lexer->lookahead == '/'
+                   || lexer->lookahead == '_' || lexer->lookahead == '-')
+                lexer->advance(lexer, false);
+        }
+        if (lexer->lookahead != ':')
+            return emit_pending_as_text(s, lexer, valid_symbols, 'e');
         /* Validate a closing `]` exists before end-of-line before
          * committing; otherwise `[cite…` is literal text, not a citation
          * (the advances here are re-lexed by the citation sub-tokenizer). */
@@ -866,16 +876,25 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         /* Cover only `[fn:` so the JS rule can consume the label and
          * optional `:body`. mark_end is set at the colon. */
         lexer->mark_end(lexer);
-        /* consume until ']' to validate */
-        while (!lexer->eof(lexer)) {
-            int32_t c = lexer->lookahead;
-            if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, ':');
-            if (c == ']') {
-                lexer->advance(lexer, false);
-                return emit_token(s, lexer, EXT_FOOTNOTE_REF_TOKEN, ':');
-            }
+        int label_n = 0;
+        while (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)
+               || lexer->lookahead == '_' || lexer->lookahead == '-') {
             lexer->advance(lexer, false);
+            label_n++;
         }
+        if (lexer->lookahead == ']' && label_n > 0)
+            return emit_token(s, lexer, EXT_FOOTNOTE_REF_TOKEN, ':');
+        if (lexer->lookahead != ':')
+            return emit_pending_as_text(s, lexer, valid_symbols, ':');
+        lexer->advance(lexer, false);
+        int body_n = 0;
+        while (!lexer->eof(lexer) && lexer->lookahead != ']'
+               && lexer->lookahead != '\n') {
+            lexer->advance(lexer, false);
+            body_n++;
+        }
+        if (body_n > 0 && lexer->lookahead == ']')
+            return emit_token(s, lexer, EXT_FOOTNOTE_REF_TOKEN, ':');
         return emit_pending_as_text(s, lexer, valid_symbols, ':');
     }
 
@@ -929,10 +948,13 @@ static bool try_inline_src_block(InlineState *s, TSLexer *lexer, const bool *val
     }
     /* Cover only `src_` so JS rules can consume language + args + body. */
     /* consume language name: 1+ (ALPHA / DIGIT / '_' / '-') */
-    if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '_');
+    if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)
+        && lexer->lookahead != '_' && lexer->lookahead != '-'
+        && lexer->lookahead != '+')
+        return emit_pending_as_text(s, lexer, valid_symbols, '_');
     while (!lexer->eof(lexer) &&
            (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead) ||
-            lexer->lookahead == '_' || lexer->lookahead == '-')) {
+            lexer->lookahead == '_' || lexer->lookahead == '-' || lexer->lookahead == '+')) {
         lexer->advance(lexer, false);
     }
     /* optional args: '[' ... ']' */

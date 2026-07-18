@@ -34,3 +34,35 @@ call src_emacs-lisp{(+ 1 2)} done
     (inline_src_language)
     (inline_src_body))
   (plain_text))
+
+==================
+Language name with plus signs
+==================
+src_c++{x}
+---
+
+(inline_content
+  (inline_src_block
+    (inline_src_language)
+    (inline_src_body)))
+
+==================
+Escaped brace stays inside the body
+==================
+src_c{a\}b}
+---
+
+(inline_content
+  (inline_src_block
+    (inline_src_language)
+    (inline_src_body)))
+
+==================
+Empty body
+==================
+src_c{}
+---
+
+(inline_content
+  (inline_src_block
+    (inline_src_language)))

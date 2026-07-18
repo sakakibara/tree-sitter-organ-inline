@@ -40,3 +40,13 @@ See here[fn:1] for more.
   (footnote_ref
     (footnote_label))
   (plain_text))
+
+==================
+Space in label is not a footnote
+==================
+[fn:foo bar]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))

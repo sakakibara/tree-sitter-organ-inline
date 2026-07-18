@@ -31,3 +31,36 @@ before {{{macro}}} after
   (macro
     (macro_name))
   (plain_text))
+
+==================
+Macro with digit-leading name
+==================
+{{{2fer}}}
+---
+
+(inline_content
+  (macro
+    (macro_name)))
+
+==================
+Escaped comma stays inside one argument
+==================
+{{{m(a\,b)}}}
+---
+
+(inline_content
+  (macro
+    (macro_name)
+    (macro_argument)))
+
+==================
+Escaped comma plus real separator gives two arguments
+==================
+{{{m(a\,b,c)}}}
+---
+
+(inline_content
+  (macro
+    (macro_name)
+    (macro_argument)
+    (macro_argument)))

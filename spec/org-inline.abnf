@@ -168,7 +168,8 @@ macro            =  "{{{" macro-name [ "(" macro-args ")" ] "}}}"
 macro-name       =  1*(ALPHA / DIGIT / "_" / "-")
 macro-args       =  macro-argument *("," macro-argument)
 macro-argument   =  *(macro-arg-char / macro-arg-escape)
-macro-arg-char   =  %x20-27 / %x2A-7C / %x7E-FF        ; any byte except `(` `)` `,` `}`
+macro-arg-char   =  %x20-27 / %x2A-2B / %x2D-7C / %x7E-FF
+                    ; any byte except `(` `)` `,` `}`
 macro-arg-escape =  "\\" ("," / ")")
 
 ; ============================================================================
@@ -177,7 +178,7 @@ macro-arg-escape =  "\\" ("," / ")")
 
 inline-src-block    =  "src_" inline-src-language [ "[" inline-src-args "]" ]
                        "{" inline-src-body "}"
-inline-src-language =  1*(ALPHA / DIGIT / "_" / "-")
+inline-src-language =  1*(ALPHA / DIGIT / "_" / "-" / "+")
 inline-src-args     =  *non-bracket
 inline-src-body     =  *(inline-src-char / inline-src-escape)
 inline-src-char     =  %x20-7C / %x7E-FF               ; any byte except `}`

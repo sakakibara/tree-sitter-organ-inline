@@ -57,3 +57,13 @@ Citation without a reference recovers
   (ERROR
     (ERROR)
     (citation_prefix)))
+
+==================
+Missing colon is not a citation
+==================
+[cite oops]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))

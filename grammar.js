@@ -188,17 +188,15 @@ module.exports = grammar({
       field('name', $.macro_name),
       optional(seq(
         '(',
-        optional(seq(
-          field('argument', $.macro_argument),
-          repeat(seq(',', field('argument', $.macro_argument))),
-        )),
+        optional(field('argument', $.macro_argument)),
+        repeat(seq(',', optional(field('argument', $.macro_argument)))),
         ')',
       )),
       '}}}',
     ),
 
-    macro_name:     $ => /[A-Za-z][A-Za-z0-9_-]*/,
-    macro_argument: $ => /[^,)]+/,
+    macro_name:     $ => /[A-Za-z0-9_-]+/,
+    macro_argument: $ => /(\\[,)]|[^,()}\n])+/,
 
     /* Inline source block `src_LANG[ARGS]{BODY}`. Scanner emits
      * `_inline_src_block_token` covering `src_`; JS rules pull out
@@ -212,13 +210,13 @@ module.exports = grammar({
         ']',
       )),
       '{',
-      field('body', $.inline_src_body),
+      optional(field('body', $.inline_src_body)),
       '}',
     ),
 
-    inline_src_language: $ => /[A-Za-z][A-Za-z0-9_+-]*/,
+    inline_src_language: $ => /[A-Za-z0-9_+-]+/,
     inline_src_args:     $ => /[^\]\n]*/,
-    inline_src_body:     $ => /[^}\n]*/,
+    inline_src_body:     $ => /(\\\}|[^}\n])+/,
 
     export_snippet: $ => $._export_snippet_token,
 
@@ -264,7 +262,7 @@ module.exports = grammar({
       optional(seq($._babel_end_open, field('end_header', $.inline_call_args), ']')),
     ),
 
-    inline_call_name: $ => /[A-Za-z][A-Za-z0-9_-]*/,
+    inline_call_name: $ => /[A-Za-z0-9_-]+/,
     inline_call_args: $ => /[^\]\n)]*/,
 
     plain_text: $ => $._plain_text_token,
