@@ -1609,8 +1609,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
 
     if (lexer->lookahead == '$' && try_latex_dollar(s, lexer, valid_symbols)) return true;
 
-    /* Timestamp range separator: `--<` or `--[`.  Only valid in the GLR
-     * arm that produces a range node; valid_symbols guards us. */
+    /* Timestamp range separator: `--` directly before `<` or `[`. */
     if (lexer->lookahead == '-' && valid_symbols[EXT_TS_RANGE_SEPARATOR]) {
         lexer->advance(lexer, false);
         if (lexer->lookahead != '-') return false;

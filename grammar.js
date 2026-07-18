@@ -1,3 +1,25 @@
+const NAME_RE = /[A-Za-z0-9_-]+/;
+
+function markup($, open, close) {
+  return seq(open, repeat($._span_object), close);
+}
+
+function tsBody($) {
+  return [
+    field('date', $.ts_date),
+    optional(field('dayname', $.ts_dayname)),
+    optional(field('time', choice($.ts_time, $.ts_time_range))),
+    optional(field('repeater', $.ts_repeater)),
+    optional(field('alarm',    $.ts_repeater_alarm)),
+    optional(field('filter',   $.ts_repeater_filter)),
+    optional(field('warning',  $.ts_warning)),
+  ];
+}
+
+function tsRange(ts, sep) {
+  return seq(field('start', ts), sep, field('end', ts));
+}
+
 module.exports = grammar({
   name: 'org_inline',
   externals: $ => [
@@ -79,10 +101,10 @@ module.exports = grammar({
       $.plain_text,
     ),
 
-    bold:      $ => seq($._bold_open,      repeat($._span_object), $._bold_close),
-    italic:    $ => seq($._italic_open,    repeat($._span_object), $._italic_close),
-    underline: $ => seq($._underline_open, repeat($._span_object), $._underline_close),
-    strike:    $ => seq($._strike_open,    repeat($._span_object), $._strike_close),
+    bold:      $ => markup($, $._bold_open,      $._bold_close),
+    italic:    $ => markup($, $._italic_open,    $._italic_close),
+    underline: $ => markup($, $._underline_open, $._underline_close),
+    strike:    $ => markup($, $._strike_open,    $._strike_close),
 
     verbatim: $ => $._verbatim_token,
     code:     $ => $._code_token,
@@ -126,29 +148,8 @@ module.exports = grammar({
       '>>>',
     ),
 
-    timestamp_active: $ => seq(
-      $._ts_open_active,
-      field('date', $.ts_date),
-      optional(field('dayname', $.ts_dayname)),
-      optional(field('time', choice($.ts_time, $.ts_time_range))),
-      optional(field('repeater', $.ts_repeater)),
-      optional(field('alarm',    $.ts_repeater_alarm)),
-      optional(field('filter',   $.ts_repeater_filter)),
-      optional(field('warning',  $.ts_warning)),
-      $._ts_close_active,
-    ),
-
-    timestamp_inactive: $ => seq(
-      $._ts_open_inactive,
-      field('date', $.ts_date),
-      optional(field('dayname', $.ts_dayname)),
-      optional(field('time', choice($.ts_time, $.ts_time_range))),
-      optional(field('repeater', $.ts_repeater)),
-      optional(field('alarm',    $.ts_repeater_alarm)),
-      optional(field('filter',   $.ts_repeater_filter)),
-      optional(field('warning',  $.ts_warning)),
-      $._ts_close_inactive,
-    ),
+    timestamp_active:   $ => seq($._ts_open_active,   ...tsBody($), $._ts_close_active),
+    timestamp_inactive: $ => seq($._ts_open_inactive, ...tsBody($), $._ts_close_inactive),
 
     ts_date:             $ => $._ts_date_token,
     ts_dayname:          $ => $._ts_dayname_token,
@@ -161,16 +162,8 @@ module.exports = grammar({
 
     timestamp_diary:     $ => $._ts_diary_token,
 
-    timestamp_range_active: $ => seq(
-      field('start', $.timestamp_active),
-      $._ts_range_separator,
-      field('end', $.timestamp_active),
-    ),
-    timestamp_range_inactive: $ => seq(
-      field('start', $.timestamp_inactive),
-      $._ts_range_separator,
-      field('end', $.timestamp_inactive),
-    ),
+    timestamp_range_active:   $ => tsRange($.timestamp_active,   $._ts_range_separator),
+    timestamp_range_inactive: $ => tsRange($.timestamp_inactive, $._ts_range_separator),
 
     citation: $ => seq(
       $._citation_open,
@@ -205,7 +198,7 @@ module.exports = grammar({
       '}}}',
     ),
 
-    macro_name:     $ => /[A-Za-z0-9_-]+/,
+    macro_name:     $ => NAME_RE,
     macro_argument: $ => /(\\[,)]|[^,()}\n])+/,
 
     /* Inline source block `src_LANG[ARGS]{BODY}`. Scanner emits
@@ -242,7 +235,7 @@ module.exports = grammar({
       ']',
     ),
 
-    footnote_label: $ => /[A-Za-z0-9_-]+/,
+    footnote_label: $ => NAME_RE,
     footnote_body:  $ => /[^\]\n]+/,
 
     target: $ => $._target_token,
@@ -272,7 +265,7 @@ module.exports = grammar({
       optional(seq($._babel_end_open, field('end_header', $.inline_call_args), ']')),
     ),
 
-    inline_call_name: $ => /[A-Za-z0-9_-]+/,
+    inline_call_name: $ => NAME_RE,
     inline_call_args: $ => /[^\]\n)]*/,
 
     plain_text: $ => $._plain_text_token,
