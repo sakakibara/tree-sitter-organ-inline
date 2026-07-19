@@ -48,15 +48,14 @@ Citation with multiple references
       (citation_key))))
 
 ==================
-Citation without a reference recovers
+Citation without a reference degrades to plain text without ERROR
 ==================
 [cite:] after
 ---
 
 (inline_content
-  (ERROR
-    (ERROR)
-    (citation_prefix)))
+  (plain_text)
+  (plain_text))
 
 ==================
 Missing colon is not a citation
@@ -67,3 +66,88 @@ Missing colon is not a citation
 (inline_content
   (plain_text)
   (plain_text))
+
+==================
+Keyless citation degrades to plain text without ERROR
+==================
+[cite:key]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Trailing separator is tolerated
+==================
+[cite:@key;]
+---
+
+(inline_content
+  (citation
+    (citation_reference
+      (citation_key))))
+
+==================
+Keyless chunks become bare prefixes
+==================
+[cite:pre;@k;post]
+---
+
+(inline_content
+  (citation
+    (citation_reference
+      (citation_prefix))
+    (citation_reference
+      (citation_key))
+    (citation_reference
+      (citation_prefix))))
+
+==================
+Second at-key in a chunk stays suffix text
+==================
+[cite:@key1 @key2]
+---
+
+(inline_content
+  (citation
+    (citation_reference
+      (citation_key)
+      (citation_suffix))))
+
+==================
+At-sign starts the key charset
+==================
+[cite:@@key]
+---
+
+(inline_content
+  (citation
+    (citation_reference
+      (citation_key))))
+
+==================
+Open bracket in the body kills the citation without ERROR
+==================
+[cite:@k[x]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))
+
+==================
+Digits are valid style chars
+==================
+[cite/v2:@k]
+---
+
+(inline_content
+  (citation
+    (citation_style)
+    (citation_reference
+      (citation_key))))

@@ -5,8 +5,12 @@
 + [cite:@SmithEtAl2023]
 + [cite:@key1;@key2]
 + [cite:@key_with_underscore]
++ [cite:@@key]
++ [cite:@a.b]
 
 # No `@` -- bare word.
 - [cite:notakey]
 # Outside citation context -- bare `@foo` is not a citation_key.
 - @foo
+# Keyless citation is plain text -- no key at all.
+- [cite:@]

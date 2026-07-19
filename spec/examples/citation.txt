@@ -4,6 +4,9 @@
 + [cite:@k1;@k2]
 + [cite/style:@key]
 + [cite:prefix @key suffix]
++ [cite:@key;]
++ [cite:pre;@k;post]
++ [cite/v2:@k]
 
 # Bare bracket-content -- not a citation.
 - [@key]
@@ -11,3 +14,5 @@
 - [cite@key]
 # Missing key.
 - [cite:]
+- [cite:@]
+- [cite:@k[x]

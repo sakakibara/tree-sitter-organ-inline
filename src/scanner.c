@@ -705,6 +705,23 @@ static bool link_regular_shape_ok(TSLexer *lexer) {
     }
 }
 
+/* Emacs org-element--citation-key-re charset: word constituents
+ * (multibyte included) plus most punctuation; excludes SP `"` `,`
+ * `;` `=` `[` `]` `\`. */
+static bool is_citation_key_char(int32_t c) {
+    if (is_alpha(c) || is_digit(c) || c == '_' || c == '-') return true;
+    if (c > 127) return true;
+    switch (c) {
+    case '!': case '#': case '$': case '%': case '&': case '\'':
+    case '(': case ')': case '*': case '+': case '.': case '/':
+    case ':': case '<': case '>': case '?': case '@': case '^':
+    case '`': case '{': case '|': case '}': case '~':
+        return true;
+    default:
+        return false;
+    }
+}
+
 /* Called when lookahead is '['. Advances past '[', then dispatches. */
 static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (lexer->lookahead != '[') return false;
@@ -819,23 +836,35 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         lexer->mark_end(lexer);  /* _citation_open covers `[cite` */
         if (lexer->lookahead == '/') {
             lexer->advance(lexer, false);
-            if (!is_alpha(lexer->lookahead))
+            if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)
+                && lexer->lookahead != '/' && lexer->lookahead != '_'
+                && lexer->lookahead != '-')
                 return emit_pending_as_text(s, lexer, valid_symbols, 'e');
-            while (is_alpha(lexer->lookahead) || lexer->lookahead == '/'
-                   || lexer->lookahead == '_' || lexer->lookahead == '-')
+            while (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)
+                   || lexer->lookahead == '/' || lexer->lookahead == '_'
+                   || lexer->lookahead == '-')
                 lexer->advance(lexer, false);
         }
         if (lexer->lookahead != ':')
             return emit_pending_as_text(s, lexer, valid_symbols, 'e');
-        /* Validate a closing `]` exists before end-of-line before
-         * committing; otherwise `[cite...` is literal text, not a citation
-         * (the advances here are re-lexed by the citation sub-tokenizer). */
-        while (!lexer->eof(lexer) && lexer->lookahead != '\n') {
-            if (lexer->lookahead == ']') {
-                s->citation_state = 1;
-                return emit_token(s, lexer, EXT_CITATION_OPEN, 'e');
-            }
+        /* Body must close with `]` on this line, must not contain `[`
+         * (Emacs kills the whole citation on one), and needs at least
+         * one `@` directly followed by a key char -- a keyless
+         * `[cite:...]` is plain text in Emacs. */
+        bool has_key = false;
+        int32_t prev = 0;
+        while (!lexer->eof(lexer) && lexer->lookahead != '\n'
+               && lexer->lookahead != ']') {
+            if (lexer->lookahead == '[')
+                return emit_pending_as_text(s, lexer, valid_symbols, 'e');
+            if (prev == '@' && is_citation_key_char(lexer->lookahead))
+                has_key = true;
+            prev = lexer->lookahead;
             lexer->advance(lexer, false);
+        }
+        if (lexer->lookahead == ']' && has_key) {
+            s->citation_state = 1;
+            return emit_token(s, lexer, EXT_CITATION_OPEN, 'e');
         }
         return emit_pending_as_text(s, lexer, valid_symbols, 'e');
     }
@@ -1609,8 +1638,9 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             lexer->advance(lexer, false);
             int32_t st_last = '/';
             while (!lexer->eof(lexer)
-                   && (is_alpha(lexer->lookahead) || lexer->lookahead == '/'
-                       || lexer->lookahead == '_' || lexer->lookahead == '-')) {
+                   && (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)
+                       || lexer->lookahead == '/' || lexer->lookahead == '_'
+                       || lexer->lookahead == '-')) {
                 st_last = lexer->lookahead;
                 lexer->advance(lexer, false);
             }
@@ -1632,7 +1662,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
         /* Malformed citation -- fall through to plain scanning, reset state. */
         s->citation_state = 0;
     }
-    if (s->citation_state == 2) {
+    if (s->citation_state == 2 || s->citation_state == 3) {
         if (lexer->lookahead == ']' && valid_symbols[EXT_CITATION_CLOSE]) {
             lexer->advance(lexer, false);
             lexer->mark_end(lexer);
@@ -1647,36 +1677,75 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
                 sep_last = ' ';
             }
             lexer->mark_end(lexer);
+            s->citation_state = 2;
             return emit_token(s, lexer, EXT_CITATION_SEPARATOR, sep_last);
         }
-        if (lexer->lookahead == '@' && valid_symbols[EXT_CITATION_KEY]) {
-            lexer->advance(lexer, false);  /* `@` */
-            int32_t key_last = '@';
-            while (!lexer->eof(lexer)
-                   && (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)
-                       || lexer->lookahead == '_' || lexer->lookahead == '-'
-                       || lexer->lookahead == ':')) {
-                key_last = lexer->lookahead;
+        /* Key: `@` + 1+ key chars, only while this chunk has no key yet
+         * (Emacs binds the FIRST `@key` per chunk; later `@`s are
+         * suffix text).  A bare `@` is text, not an empty key. */
+        if (s->citation_state == 2 && lexer->lookahead == '@'
+            && valid_symbols[EXT_CITATION_KEY]) {
+            lexer->advance(lexer, false);
+            if (is_citation_key_char(lexer->lookahead)) {
+                int32_t key_last = '@';
+                while (!lexer->eof(lexer)
+                       && is_citation_key_char(lexer->lookahead)) {
+                    key_last = lexer->lookahead;
+                    lexer->advance(lexer, false);
+                }
+                lexer->mark_end(lexer);
+                s->citation_state = 3;
+                return emit_token(s, lexer, EXT_CITATION_KEY, key_last);
+            }
+            /* bare `@`: prefix/suffix text, with the `@` already
+             * consumed into this run */
+            if (!valid_symbols[EXT_CITATION_TEXT]) { s->citation_state = 0; return false; }
+            int32_t text_last = '@';
+            for (;;) {
+                int32_t cc = lexer->lookahead;
+                if (lexer->eof(lexer) || cc == '\n' || cc == ']' || cc == ';')
+                    break;
+                if (cc == '@') {
+                    lexer->mark_end(lexer);
+                    lexer->advance(lexer, false);
+                    if (is_citation_key_char(lexer->lookahead))
+                        return emit_token(s, lexer, EXT_CITATION_TEXT, text_last);
+                    text_last = '@';
+                    continue;
+                }
                 lexer->advance(lexer, false);
+                text_last = cc;
             }
             lexer->mark_end(lexer);
-            return emit_token(s, lexer, EXT_CITATION_KEY, key_last);
+            return emit_token(s, lexer, EXT_CITATION_TEXT, text_last);
         }
-        /* Free-text prefix or suffix: anything until ] / ; / @ / newline. */
+        /* Free-text prefix/suffix run.  In state 2 it stops just short
+         * of a real key start (`@` + key char) and swallows bare `@`s;
+         * in state 3 the chunk's key is already bound, so `@` is plain
+         * suffix text (` @key2` stays one token, per Emacs). */
         if (valid_symbols[EXT_CITATION_TEXT]) {
             bool any = false;
             int32_t text_last = 0;
-            while (!lexer->eof(lexer)) {
+            for (;;) {
                 int32_t cc = lexer->lookahead;
-                if (cc == '\n' || cc == ']' || cc == ';' || cc == '@') break;
+                if (lexer->eof(lexer) || cc == '\n' || cc == ']' || cc == ';')
+                    break;
+                if (cc == '@' && s->citation_state == 2) {
+                    lexer->mark_end(lexer);
+                    lexer->advance(lexer, false);
+                    if (is_citation_key_char(lexer->lookahead)) {
+                        if (!any) { s->citation_state = 0; return false; }
+                        return emit_token(s, lexer, EXT_CITATION_TEXT, text_last);
+                    }
+                    text_last = '@';
+                    any = true;
+                    continue;
+                }
                 lexer->advance(lexer, false);
                 text_last = cc;
                 any = true;
             }
-            if (!any) {
-                s->citation_state = 0;
-                return false;
-            }
+            if (!any) { s->citation_state = 0; return false; }
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_CITATION_TEXT, text_last);
         }

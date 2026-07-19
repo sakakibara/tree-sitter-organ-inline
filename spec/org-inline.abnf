@@ -152,17 +152,26 @@ timestamp-diary    =  "<%%(" 1*non-bracket ")>"
 ; Citations  (Worg §17 Citations)
 ; ============================================================================
 
-citation              =  "[cite" [citation-style] ":" SP
-                          [citation-prefix] citation-reference
-                          *(";" SP [citation-prefix] citation-reference [citation-suffix])
-                          [citation-suffix] "]"
-citation-style        =  "/" 1*(ALPHA / "/")
-citation-reference    =  "@" citation-key
-citation-key          =  1*(ALPHA / DIGIT / "_" / "-" / ":")
+citation              =  "[cite" [citation-style] ":"
+                          [citation-reference]
+                          *(";" [citation-reference]) "]"
+                         ; >= 1 reference must carry a key; the scanner
+                         ; enforces that floor at open time
+citation-style        =  "/" 1*style-char
+style-char            =  ALPHA / DIGIT / "/" / "_" / "-"
+citation-reference    =  [citation-prefix] "@" citation-key [citation-suffix]
+                      /  citation-prefix                  ; keyless chunk
+citation-key          =  1*citation-key-char
+; Emacs org-element--citation-key-re: word chars and most punctuation,
+; excluding SP DQUOTE "," ";" "=" "[" "]" "\"
+citation-key-char     =  ALPHA / DIGIT / %x80-FF /
+                         "!" / "#" / "$" / "%" / "&" / "'" / "(" / ")" /
+                         "*" / "+" / "." / "/" / ":" / "<" / ">" / "?" /
+                         "@" / "^" / "`" / "{" / "|" / "}" / "~" / "_" / "-"
 citation-prefix       =  1*non-bracket-or-semi
 citation-suffix       =  1*non-bracket-or-semi
-non-bracket-or-semi   =  %x20-3A / %x3C-5C / %x5E-7E / %x80-FF
-                         ; any byte except `;` `]` `[`
+non-bracket-or-semi   =  %x20-3A / %x3C-5A / %x5C / %x5E-7E / %x80-FF
+                         ; any byte except `;` `[` `]`
 
 ; ============================================================================
 ; Macros  (Worg §17 Macros)

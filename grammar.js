@@ -165,18 +165,24 @@ module.exports = grammar({
     timestamp_range_active:   $ => tsRange($.timestamp_active,   $._ts_range_separator),
     timestamp_range_inactive: $ => tsRange($.timestamp_inactive, $._ts_range_separator),
 
+    /* Emacs org-cite tolerates keyless and empty `;`-chunks (global
+     * prefix/suffix, stray separators) as long as at least one chunk
+     * carries an `@key`; the scanner's open-time validation enforces
+     * that floor, so the rule itself accepts any chunk sequence. */
     citation: $ => seq(
       $._citation_open,
       optional(field('style', $.citation_style)),
       $._citation_colon,
-      field('reference', $.citation_reference),
-      repeat(seq($._citation_separator, field('reference', $.citation_reference))),
+      repeat(seq(optional(field('reference', $.citation_reference)), $._citation_separator)),
+      optional(field('reference', $.citation_reference)),
       $._citation_close,
     ),
-    citation_reference: $ => seq(
-      optional(field('prefix', $.citation_prefix)),
-      field('key', $.citation_key),
-      optional(field('suffix', $.citation_suffix)),
+    citation_reference: $ => choice(
+      seq(field('prefix', $.citation_prefix),
+          optional(seq(field('key', $.citation_key),
+                       optional(field('suffix', $.citation_suffix))))),
+      seq(field('key', $.citation_key),
+          optional(field('suffix', $.citation_suffix))),
     ),
     citation_style:     $ => $._citation_style_token,
     citation_prefix:    $ => $._citation_text_token,

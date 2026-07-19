@@ -124,7 +124,7 @@
     "fields": {
       "reference": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "citation_reference",
@@ -160,7 +160,7 @@
     "fields": {
       "key": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "citation_key",

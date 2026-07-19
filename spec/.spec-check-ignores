@@ -28,6 +28,8 @@ target-escape
 desc-char
 angle-char
 non-bracket-or-semi
+style-char
+citation-key-char
 macro-arg-char
 macro-arg-escape
 inline-src-char
