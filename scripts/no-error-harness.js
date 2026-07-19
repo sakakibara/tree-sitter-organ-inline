@@ -16,6 +16,14 @@
 // Deterministic by construction: fixed SEED, mulberry32 PRNG, no
 // wall-clock inputs. Bounded: the parse spawn carries a hard timeout.
 //
+// The parse spawn passes -r (force rebuild): the tree-sitter CLI
+// keeps its own compiled-grammar cache at ~/.cache/tree-sitter/lib/,
+// separate from this repo's Makefile build, and its staleness check
+// can be fooled (e.g. by checkout-order mtimes), silently parsing
+// against old scanner/grammar code -- undetectable from inside this
+// script. -r always recompiles from the current src/, so the gate
+// can never be skewed by a stale cache.
+//
 // Usage: node scripts/no-error-harness.js [--report] [--trees]
 // Exit codes: 0 clean, 1 failures found, 2 setup/tooling error.
 
@@ -174,7 +182,7 @@ for (let i = 0; i < cases.length; i++) {
 const listPath = path.join(OUT, 'list.txt');
 fs.writeFileSync(listPath, paths.join('\n') + '\n');
 
-const r = cp.spawnSync(TS, ['parse', '-q', '-d', '--paths', listPath], {
+const r = cp.spawnSync(TS, ['parse', '-q', '-d', '-r', '--paths', listPath], {
   cwd: ROOT, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024,
   timeout: PARSE_TIMEOUT_MS,
 });
