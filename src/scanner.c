@@ -150,12 +150,34 @@ static bool span_post_close_char_ok(TSLexer *lexer) {
         || k == '*' || k == '/' || k == '_' || k == '+';
 }
 
+/* True when `ch` -- just advanced past, with `prev` before it and
+ * lookahead after it -- could close one of the currently-open spans.
+ * Emacs fixes object extents leftmost-first: an open span's close
+ * binds tighter than any construct that would swallow it, so scans
+ * treat such a position as a hard boundary and degrade to text. */
+static bool crosses_span_close(const InlineState *s, TSLexer *lexer,
+                               int32_t ch, int32_t prev) {
+    if (s->span_depth == 0) return false;
+    bool stacked = false;
+    for (uint8_t i = 0; i < s->span_depth; i++)
+        if ((int32_t)s->span_stack[i] == ch) { stacked = true; break; }
+    if (!stacked) return false;
+    if (prev == 0 || prev == ' ' || prev == '\t'
+        || prev == '\n' || prev == '\r') return false;
+    return span_post_close_char_ok(lexer);
+}
+
 /* Look ahead (token end already pinned) for a plausible close: same
  * marker, non-whitespace before it, valid char after it.  Emacs lets
  * the body span at most one newline, so give up at the second. */
-static bool span_close_ahead(TSLexer *lexer, int32_t marker) {
+static bool span_close_ahead(InlineState *s, TSLexer *lexer, int32_t marker) {
     int newlines = 0;
     int32_t prev = 0;
+    /* crosses_span_close needs the TRUE preceding char (the marker just
+     * opened) to see a boundary at the very first position scanned;
+     * `prev` itself must stay 0-seeded so an immediately-adjacent
+     * marker is never mistaken for a valid (non-empty-body) close. */
+    int32_t bprev = marker;
     while (!lexer->eof(lexer)) {
         int32_t k = lexer->lookahead;
         if (k == '\n' && ++newlines == 2) return false;
@@ -164,7 +186,9 @@ static bool span_close_ahead(TSLexer *lexer, int32_t marker) {
             && prev != 0 && prev != ' ' && prev != '\t' && prev != '\n'
             && span_post_close_char_ok(lexer))
             return true;
+        if (crosses_span_close(s, lexer, k, bprev)) return false;
         prev = k;
+        bprev = k;
     }
     return false;
 }
@@ -303,16 +327,17 @@ static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbo
     int32_t k = lexer->lookahead;
     if (k == ' ' || k == '\t' || k == '\n' || k == '\r' || lexer->eof(lexer))
         return emit_pending_as_text(s, lexer, valid_symbols, '=');
-    int32_t prev = 0;
+    int32_t prev = '=';
     while (!lexer->eof(lexer)) {
         k = lexer->lookahead;
         if (k == '\n') break;
         lexer->advance(lexer, false);
-        if (k == '=' && prev != 0 && prev != ' ' && prev != '\t'
+        if (k == '=' && prev != '=' && prev != ' ' && prev != '\t'
             && span_post_close_char_ok(lexer)) {
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_VERBATIM_TOKEN, '=');
         }
+        if (crosses_span_close(s, lexer, k, prev)) break;
         prev = k;
     }
     return emit_pending_as_text(s, lexer, valid_symbols, '=');
@@ -327,16 +352,17 @@ static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) 
     int32_t k = lexer->lookahead;
     if (k == ' ' || k == '\t' || k == '\n' || k == '\r' || lexer->eof(lexer))
         return emit_pending_as_text(s, lexer, valid_symbols, '~');
-    int32_t prev = 0;
+    int32_t prev = '~';
     while (!lexer->eof(lexer)) {
         k = lexer->lookahead;
         if (k == '\n') break;
         lexer->advance(lexer, false);
-        if (k == '~' && prev != 0 && prev != ' ' && prev != '\t'
+        if (k == '~' && prev != '~' && prev != ' ' && prev != '\t'
             && span_post_close_char_ok(lexer)) {
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_CODE_TOKEN, '~');
         }
+        if (crosses_span_close(s, lexer, k, prev)) break;
         prev = k;
     }
     return emit_pending_as_text(s, lexer, valid_symbols, '~');
@@ -524,7 +550,7 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
 /* Defined with the other timestamp field handlers, below; forward
  * declared here since both open-site dispatchers validate the
  * interior before opening the construct. */
-static bool ts_interior_ok(TSLexer *lexer, int32_t close_char);
+static bool ts_interior_ok(InlineState *s, TSLexer *lexer, int32_t close_char);
 
 /* Called when lookahead is '<'. Advances past '<', then dispatches. */
 static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
@@ -553,6 +579,7 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             if (!want_target) return emit_pending_as_text(s, lexer, valid_symbols, '<');
             /* Consume until '>>' */
             bool body_nonempty = false;
+            int32_t prev = '<';
             while (!lexer->eof(lexer)) {
                 int32_t c = lexer->lookahead;
                 if (c == '\n' || c == '[' || c == ']' || c == '<') return emit_pending_as_text(s, lexer, valid_symbols, '<');
@@ -568,6 +595,8 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
                 }
                 body_nonempty = true;
                 lexer->advance(lexer, false);
+                if (crosses_span_close(s, lexer, c, prev)) return emit_pending_as_text(s, lexer, valid_symbols, '<');
+                prev = c;
             }
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
         }
@@ -578,6 +607,7 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
         lexer->advance(lexer, false);      /* third '<' */
         lexer->mark_end(lexer);            /* token = `<<<` */
         bool body = false;
+        int32_t prev = '<';
         while (!lexer->eof(lexer)) {
             int32_t k = lexer->lookahead;
             if (k == '\n' || k == '<' || k == '[' || k == ']')
@@ -585,6 +615,8 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             if (k == '>') break;
             lexer->advance(lexer, false);
             body = true;
+            if (crosses_span_close(s, lexer, k, prev)) return emit_pending_as_text(s, lexer, valid_symbols, '<');
+            prev = k;
         }
         if (!body)
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
@@ -605,12 +637,15 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
         if (lexer->lookahead != '(') return emit_pending_as_text(s, lexer, valid_symbols, '<');
         lexer->advance(lexer, false);
         int paren_depth = 1;
+        int32_t diary_prev = '(';
         while (!lexer->eof(lexer) && paren_depth > 0) {
             int32_t cc = lexer->lookahead;
             if (cc == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '<');
             if (cc == '(') paren_depth++;
             else if (cc == ')') paren_depth--;
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, cc, diary_prev)) return emit_pending_as_text(s, lexer, valid_symbols, '<');
+            diary_prev = cc;
         }
         if (paren_depth != 0) return emit_pending_as_text(s, lexer, valid_symbols, '<');
         if (lexer->lookahead != '>') return emit_pending_as_text(s, lexer, valid_symbols, '<');
@@ -638,7 +673,7 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             if (!is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '<');
             lexer->advance(lexer, false);
         }
-        if (!ts_interior_ok(lexer, '>'))
+        if (!ts_interior_ok(s, lexer, '>'))
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
         /* Pattern confirmed: token = just '<' (mark_end was called after '<'). */
         s->ts_substate = TS_EXPECT_DATE;
@@ -647,17 +682,33 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
 
     /* Angle link: '<' + alpha + ':' + '//' */
     if (is_alpha(lexer->lookahead) && want_link_angle) {
-        while (is_alpha(lexer->lookahead)) lexer->advance(lexer, false);
+        int32_t scheme_prev = '<';
+        while (is_alpha(lexer->lookahead)) {
+            int32_t sc = lexer->lookahead;
+            lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, sc, scheme_prev))
+                return emit_pending_as_text(s, lexer, valid_symbols, '<');
+            scheme_prev = sc;
+        }
         if (lexer->lookahead != ':')
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, ':', scheme_prev))
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        scheme_prev = ':';
         if (lexer->lookahead != '/')
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, '/', scheme_prev))
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
+        scheme_prev = '/';
         if (lexer->lookahead != '/')
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, '/', scheme_prev))
+            return emit_pending_as_text(s, lexer, valid_symbols, '<');
         bool body = false;
+        int32_t prev = '/';
         while (!lexer->eof(lexer)) {
             int32_t k = lexer->lookahead;
             if (k == '\n')
@@ -669,6 +720,8 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             }
             lexer->advance(lexer, false);
             body = true;
+            if (crosses_span_close(s, lexer, k, prev)) return emit_pending_as_text(s, lexer, valid_symbols, '<');
+            prev = k;
         }
         return emit_pending_as_text(s, lexer, valid_symbols, '<');
     }
@@ -681,8 +734,9 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
 /* `[[` consumed and pinned.  Accept exactly the shape the JS rule
  * lexes: target = 1+ (escape pair | non-]), then either `]]`, or
  * `][` + 1+ description chars + `]]`. */
-static bool link_regular_shape_ok(TSLexer *lexer) {
+static bool link_regular_shape_ok(InlineState *s, TSLexer *lexer) {
     int part = 0;                     /* 0 = target, 1 = description */
+    int32_t prev = '[';
     for (;;) {
         int n = 0;
         for (;;) {
@@ -690,9 +744,14 @@ static bool link_regular_shape_ok(TSLexer *lexer) {
             if (lexer->eof(lexer) || k == '\n') return false;
             if (k == ']') break;
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, k, prev)) return false;
+            prev = k;
             if (k == '\\') {
                 if (lexer->eof(lexer) || lexer->lookahead == '\n') return false;
+                int32_t esc = lexer->lookahead;
                 lexer->advance(lexer, false);
+                if (crosses_span_close(s, lexer, esc, prev)) return false;
+                prev = esc;
             }
             n++;
         }
@@ -701,6 +760,7 @@ static bool link_regular_shape_ok(TSLexer *lexer) {
         if (lexer->lookahead == ']') return true;
         if (part == 1 || lexer->lookahead != '[') return false;
         lexer->advance(lexer, false);           /* '[' of `][` */
+        prev = '[';
         part = 1;
     }
 }
@@ -746,7 +806,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         /* The open token covers `[[`; the JS rule consumes target/description. */
         lexer->advance(lexer, false);  /* second '[' */
         lexer->mark_end(lexer);  /* OPEN token covers `[[` */
-        if (link_regular_shape_ok(lexer))
+        if (link_regular_shape_ok(s, lexer))
             return emit_token(s, lexer, EXT_LINK_REGULAR_TOKEN, '[');
         return emit_pending_as_text(s, lexer, valid_symbols, '[');
     }
@@ -758,6 +818,8 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
     if (want_stats_cookie && (lexer->lookahead == '%' || lexer->lookahead == '/')) {
         int32_t first = lexer->lookahead;
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, first, '['))
+            return emit_pending_as_text(s, lexer, valid_symbols, '[');
         if (first == '/') {
             while (!lexer->eof(lexer) && is_digit(lexer->lookahead))
                 lexer->advance(lexer, false);
@@ -776,7 +838,9 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         lexer->mark_end(lexer);
         /* Consume all leading digits */
         int digit_count = 0;
+        int32_t dg_prev = '[';
         while (!lexer->eof(lexer) && is_digit(lexer->lookahead)) {
+            dg_prev = lexer->lookahead;
             lexer->advance(lexer, false);
             if (digit_count < 5) digit_count++;
         }
@@ -791,6 +855,8 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
                 }
             } else if (after_digits == '/') {
                 lexer->advance(lexer, false);
+                if (crosses_span_close(s, lexer, '/', dg_prev))
+                    return emit_pending_as_text(s, lexer, valid_symbols, '[');
                 while (!lexer->eof(lexer) && is_digit(lexer->lookahead))
                     lexer->advance(lexer, false);
                 if (lexer->lookahead == ']') {
@@ -814,7 +880,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
                 if (!is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '[');
                 lexer->advance(lexer, false);
             }
-            if (!ts_interior_ok(lexer, ']'))
+            if (!ts_interior_ok(s, lexer, ']'))
                 return emit_pending_as_text(s, lexer, valid_symbols, '[');
             s->ts_substate = TS_EXPECT_DATE;
             return emit_token(s, lexer, EXT_TS_OPEN_INACTIVE, '[');
@@ -850,15 +916,18 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
          * one `@` directly followed by a key char -- a keyless
          * `[cite:...]` is plain text in Emacs. */
         bool has_key = false;
-        int32_t prev = 0;
+        int32_t prev = '[';
         while (!lexer->eof(lexer) && lexer->lookahead != '\n'
                && lexer->lookahead != ']') {
             if (lexer->lookahead == '[')
                 return emit_pending_as_text(s, lexer, valid_symbols, 'e');
-            if (prev == '@' && is_citation_key_char(lexer->lookahead))
+            int32_t cite_c = lexer->lookahead;
+            if (prev == '@' && is_citation_key_char(cite_c))
                 has_key = true;
-            prev = lexer->lookahead;
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, cite_c, prev))
+                return emit_pending_as_text(s, lexer, valid_symbols, 'e');
+            prev = cite_c;
         }
         if (lexer->lookahead == ']' && has_key) {
             s->citation_state = 1;
@@ -878,9 +947,14 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
          * optional `:body`. mark_end is set at the colon. */
         lexer->mark_end(lexer);
         int label_n = 0;
+        int32_t lprev = ':';
         while (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)
                || lexer->lookahead == '_' || lexer->lookahead == '-') {
+            int32_t lc = lexer->lookahead;
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, lc, lprev))
+                return emit_pending_as_text(s, lexer, valid_symbols, ':');
+            lprev = lc;
             label_n++;
         }
         if (lexer->lookahead == ']' && label_n > 0)
@@ -889,9 +963,14 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
             return emit_pending_as_text(s, lexer, valid_symbols, ':');
         lexer->advance(lexer, false);
         int body_n = 0;
+        int32_t bprev = ':';
         while (!lexer->eof(lexer) && lexer->lookahead != ']'
                && lexer->lookahead != '\n') {
+            int32_t bc = lexer->lookahead;
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, bc, bprev))
+                return emit_pending_as_text(s, lexer, valid_symbols, ':');
+            bprev = bc;
             body_n++;
         }
         if (body_n > 0 && lexer->lookahead == ']')
@@ -918,6 +997,7 @@ static bool try_export_snippet(InlineState *s, TSLexer *lexer, const bool *valid
     if (lexer->lookahead != ':') return emit_pending_as_text(s, lexer, valid_symbols, '@');
     lexer->advance(lexer, false);
     /* value: *(any except @@) */
+    int32_t vprev = ':';
     while (!lexer->eof(lexer)) {
         int32_t c = lexer->lookahead;
         if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '@');
@@ -928,9 +1008,15 @@ static bool try_export_snippet(InlineState *s, TSLexer *lexer, const bool *valid
                 lexer->mark_end(lexer);
                 return emit_token(s, lexer, EXT_EXPORT_SNIPPET_TOKEN, '@');
             }
+            if (crosses_span_close(s, lexer, c, vprev))
+                return emit_pending_as_text(s, lexer, valid_symbols, '@');
+            vprev = c;
             continue;
         }
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, c, vprev))
+            return emit_pending_as_text(s, lexer, valid_symbols, '@');
+        vprev = c;
     }
     return emit_pending_as_text(s, lexer, valid_symbols, '@');
 }
@@ -1024,6 +1110,7 @@ static bool try_backslash(InlineState *s, TSLexer *lexer, const bool *valid_symb
     /* LaTeX \(...\) */
     if (lexer->lookahead == '(' && want_latex) {
         lexer->advance(lexer, false);
+        int32_t prev = '(';
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
             if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '\\');
@@ -1034,9 +1121,15 @@ static bool try_backslash(InlineState *s, TSLexer *lexer, const bool *valid_symb
                     lexer->mark_end(lexer);
                     return emit_token(s, lexer, EXT_LATEX_FRAGMENT_TOKEN, ')');
                 }
+                if (crosses_span_close(s, lexer, c, prev))
+                    return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+                prev = c;
                 continue;
             }
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, c, prev))
+                return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+            prev = c;
         }
         return emit_pending_as_text(s, lexer, valid_symbols, '\\');
     }
@@ -1044,6 +1137,7 @@ static bool try_backslash(InlineState *s, TSLexer *lexer, const bool *valid_symb
     /* LaTeX \[...\] */
     if (lexer->lookahead == '[' && want_latex) {
         lexer->advance(lexer, false);
+        int32_t prev = '[';
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
             if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '\\');
@@ -1054,9 +1148,15 @@ static bool try_backslash(InlineState *s, TSLexer *lexer, const bool *valid_symb
                     lexer->mark_end(lexer);
                     return emit_token(s, lexer, EXT_LATEX_FRAGMENT_TOKEN, ']');
                 }
+                if (crosses_span_close(s, lexer, c, prev))
+                    return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+                prev = c;
                 continue;
             }
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, c, prev))
+                return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+            prev = c;
         }
         return emit_pending_as_text(s, lexer, valid_symbols, '\\');
     }
@@ -1090,6 +1190,7 @@ static bool try_latex_dollar(InlineState *s, TSLexer *lexer, const bool *valid_s
     lexer->mark_end(lexer);
     if (lexer->lookahead == '$') {
         lexer->advance(lexer, false);
+        int32_t prev = '$';
         while (!lexer->eof(lexer)) {
             int32_t k = lexer->lookahead;
             if (k == '\n') break;
@@ -1100,13 +1201,18 @@ static bool try_latex_dollar(InlineState *s, TSLexer *lexer, const bool *valid_s
                     lexer->mark_end(lexer);
                     return emit_token(s, lexer, EXT_LATEX_FRAGMENT_TOKEN, '$');
                 }
+                if (crosses_span_close(s, lexer, k, prev)) break;
+                prev = k;
                 continue;
             }
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, k, prev)) break;
+            prev = k;
         }
         return emit_pending_as_text(s, lexer, valid_symbols, '$');
     }
     bool consumed = false;
+    int32_t prev = '$';
     while (!lexer->eof(lexer)) {
         int32_t k = lexer->lookahead;
         if (k == '\n') break;
@@ -1117,6 +1223,8 @@ static bool try_latex_dollar(InlineState *s, TSLexer *lexer, const bool *valid_s
         }
         if (k == '$') break;
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, k, prev)) break;
+        prev = k;
         consumed = true;
     }
     return emit_pending_as_text(s, lexer, valid_symbols, '$');
@@ -1169,37 +1277,54 @@ static bool try_inline_babel_call(InlineState *s, TSLexer *lexer, const bool *va
 /* Marker consumed, mark_end pinned at it.  All three helpers are pure
  * lookahead: they advance but never move mark_end. */
 
-static bool braced_script_ahead(TSLexer *lexer) {
+static bool braced_script_ahead(InlineState *s, TSLexer *lexer) {
     lexer->advance(lexer, false);          /* '{' */
     int n = 0;
+    int32_t prev = '{';
     while (!lexer->eof(lexer) && lexer->lookahead != '}'
            && lexer->lookahead != '\n') {
+        int32_t c = lexer->lookahead;
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, c, prev)) return false;
+        prev = c;
         if (n < 2) n++;
     }
     return n > 0 && lexer->lookahead == '}';
 }
 
-static bool plain_script_ahead(TSLexer *lexer) {
-    if (lexer->lookahead == '+' || lexer->lookahead == '-')
+static bool plain_script_ahead(InlineState *s, TSLexer *lexer) {
+    int32_t prev = '_';
+    if (lexer->lookahead == '+' || lexer->lookahead == '-') {
+        int32_t c = lexer->lookahead;
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, c, prev)) return false;
+        prev = c;
+    }
     bool ok = false;
     while (!lexer->eof(lexer)) {
         int32_t k = lexer->lookahead;
         if (is_alpha(k) || is_digit(k)) ok = true;
         else if (k != '.' && k != ',' && k != '\\') break;
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, k, prev)) return false;
+        prev = k;
     }
     return ok;
 }
 
 /* One pass after `_`: does a plain script body start here, and is
  * there a plausible `_` close on this line (one newline allowed)? */
-static void scan_underscore_ahead(TSLexer *lexer, bool *script_ok, bool *close_ok) {
+static void scan_underscore_ahead(InlineState *s, TSLexer *lexer,
+                                  bool *script_ok, bool *close_ok) {
     *script_ok = false;
     *close_ok = false;
     int phase = 0;               /* 0 = sign slot, 1 = in run, 2 = done */
     int32_t prev = 0;
+    /* See span_close_ahead: crosses_span_close needs the TRUE preceding
+     * char (the '_' just consumed) so a boundary at the first scanned
+     * position is not missed; `prev` itself stays 0-seeded for the
+     * non-empty-body close rule. */
+    int32_t bprev = '_';
     int newlines = 0;
     while (!lexer->eof(lexer)) {
         int32_t k = lexer->lookahead;
@@ -1212,15 +1337,19 @@ static void scan_underscore_ahead(TSLexer *lexer, bool *script_ok, bool *close_o
                 *close_ok = true;
                 return;
             }
+            if (crosses_span_close(s, lexer, k, bprev)) return;
             prev = k;
+            bprev = k;
             continue;
         }
         if (phase == 0 && (k == '+' || k == '-')) phase = 1;
         else if (phase != 2 && (is_alpha(k) || is_digit(k))) { phase = 1; *script_ok = true; }
         else if (phase != 2 && (k == '.' || k == ',' || k == '\\')) phase = 1;
         else phase = 2;
-        prev = k;
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, k, bprev)) return;
+        prev = k;
+        bprev = k;
     }
 }
 
@@ -1236,8 +1365,8 @@ static bool try_subscript(InlineState *s, TSLexer *lexer, const bool *valid_symb
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
     bool ok = (lexer->lookahead == '{')
-        ? braced_script_ahead(lexer)
-        : plain_script_ahead(lexer);
+        ? braced_script_ahead(s, lexer)
+        : plain_script_ahead(s, lexer);
     if (!ok) return emit_pending_as_text(s, lexer, valid_symbols, '_');
     return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '_');
 }
@@ -1249,8 +1378,8 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
     bool ok = (lexer->lookahead == '{')
-        ? braced_script_ahead(lexer)
-        : plain_script_ahead(lexer);
+        ? braced_script_ahead(s, lexer)
+        : plain_script_ahead(s, lexer);
     if (!ok) return emit_pending_as_text(s, lexer, valid_symbols, '^');
     return emit_token(s, lexer, EXT_SUPERSCRIPT_TOKEN, '^');
 }
@@ -1259,36 +1388,47 @@ static bool try_superscript(InlineState *s, TSLexer *lexer, const bool *valid_sy
  * grammar.js's /(\\[,)]|[^,()}\n])+/ -- an escaped `\,`/`\)` pair, or any
  * other char outside `,()}` and newline (a bare backslash not followed
  * by `,`/`)` is itself such a char, so it is consumed and reprocessed). */
-static void skip_macro_argument(TSLexer *lexer) {
+static bool skip_macro_argument(InlineState *s, TSLexer *lexer) {
+    int32_t prev = '(';
     for (;;) {
-        if (lexer->eof(lexer)) return;
+        if (lexer->eof(lexer)) return true;
         int32_t c = lexer->lookahead;
-        if (c == '\n' || c == ',' || c == '(' || c == ')' || c == '}') return;
+        if (c == '\n' || c == ',' || c == '(' || c == ')' || c == '}') return true;
         lexer->advance(lexer, false);
-        if (c == '\\' && (lexer->lookahead == ',' || lexer->lookahead == ')'))
+        if (crosses_span_close(s, lexer, c, prev)) return false;
+        prev = c;
+        if (c == '\\' && (lexer->lookahead == ',' || lexer->lookahead == ')')) {
+            int32_t esc = lexer->lookahead;
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, esc, prev)) return false;
+            prev = esc;
+        }
     }
 }
 
 /* Pure lookahead: does a macro_name, optional `(args)`, then `}}}`
  * follow here?  Mirrors grammar.js's macro rule shape so try_macro
  * never opens a token the JS rules would fail to close out. */
-static bool macro_shape_ok(TSLexer *lexer) {
+static bool macro_shape_ok(InlineState *s, TSLexer *lexer) {
     int name_n = 0;
+    int32_t nprev = '{';
     while (!lexer->eof(lexer) &&
            (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead)
             || lexer->lookahead == '_' || lexer->lookahead == '-')) {
+        int32_t nc = lexer->lookahead;
         lexer->advance(lexer, false);
+        if (crosses_span_close(s, lexer, nc, nprev)) return false;
+        nprev = nc;
         name_n++;
     }
     if (name_n == 0) return false;
 
     if (!lexer->eof(lexer) && lexer->lookahead == '(') {
         lexer->advance(lexer, false);
-        skip_macro_argument(lexer);
+        if (!skip_macro_argument(s, lexer)) return false;
         while (!lexer->eof(lexer) && lexer->lookahead == ',') {
             lexer->advance(lexer, false);
-            skip_macro_argument(lexer);
+            if (!skip_macro_argument(s, lexer)) return false;
         }
         if (lexer->eof(lexer) || lexer->lookahead != ')') return false;
         lexer->advance(lexer, false);
@@ -1312,7 +1452,7 @@ static bool try_macro(InlineState *s, TSLexer *lexer, const bool *valid_symbols)
     lexer->advance(lexer, false);
     /* Cover only `{{{` so JS rules can decompose name + args + `}}}`. */
     lexer->mark_end(lexer);
-    if (macro_shape_ok(lexer)) return emit_token(s, lexer, EXT_MACRO_TOKEN, '{');
+    if (macro_shape_ok(s, lexer)) return emit_token(s, lexer, EXT_MACRO_TOKEN, '{');
     return emit_pending_as_text(s, lexer, valid_symbols, '{');
 }
 
@@ -1370,7 +1510,7 @@ static bool scan_ts_period(TSLexer *lexer, int32_t *unit) {
  * arbitrary interior text here; whatever does not fit this field
  * grammar degrades the whole bracket run to plain text -- matched-or-
  * text, never ERROR.  Must classify exactly like try_ts_fields. */
-static bool ts_interior_ok(TSLexer *lexer, int32_t close_char) {
+static bool ts_interior_ok(InlineState *s, TSLexer *lexer, int32_t close_char) {
     int stage = 0;   /* highest field consumed: 0 none, 1 dayname,
                         2 time, 3 repeater, 4 alarm, 5 filter, 6 warning */
     if (lexer->eof(lexer)) return false;
@@ -1403,8 +1543,13 @@ static bool ts_interior_ok(TSLexer *lexer, int32_t close_char) {
                 stage = 3;
             } else {                                       /* dayname led by '.' */
                 if (stage >= 1) return false;
-                while (is_ts_dayname_char(lexer->lookahead))
+                int32_t dprev = ' ';
+                while (is_ts_dayname_char(lexer->lookahead)) {
+                    int32_t dc = lexer->lookahead;
                     lexer->advance(lexer, false);
+                    if (crosses_span_close(s, lexer, dc, dprev)) return false;
+                    dprev = dc;
+                }
                 if (lexer->lookahead != ' ' && lexer->lookahead != '>'
                     && lexer->lookahead != ']') return false;
                 stage = 1;
@@ -1423,9 +1568,14 @@ static bool ts_interior_ok(TSLexer *lexer, int32_t close_char) {
         } else if (c == '[') {
             if (stage >= 5) return false;
             lexer->advance(lexer, false);
+            int32_t fprev = '[';
             while (lexer->lookahead != ']' && lexer->lookahead != '>'
-                   && lexer->lookahead != '\n' && !lexer->eof(lexer))
+                   && lexer->lookahead != '\n' && !lexer->eof(lexer)) {
+                int32_t fc = lexer->lookahead;
                 lexer->advance(lexer, false);
+                if (crosses_span_close(s, lexer, fc, fprev)) return false;
+                fprev = fc;
+            }
             if (lexer->lookahead != ']') return false;
             lexer->advance(lexer, false);
             stage = 5;
@@ -1437,8 +1587,13 @@ static bool ts_interior_ok(TSLexer *lexer, int32_t close_char) {
             stage = 6;
         } else if (is_ts_dayname_char(c)) {
             if (stage >= 1) return false;
-            while (is_ts_dayname_char(lexer->lookahead))
+            int32_t dprev = ' ';
+            while (is_ts_dayname_char(lexer->lookahead)) {
+                int32_t dc = lexer->lookahead;
                 lexer->advance(lexer, false);
+                if (crosses_span_close(s, lexer, dc, dprev)) return false;
+                dprev = dc;
+            }
             if (lexer->lookahead != ' ' && lexer->lookahead != '>'
                 && lexer->lookahead != ']') return false;
             stage = 1;
@@ -1785,11 +1940,16 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
     if (lexer->lookahead == '[' && valid_symbols[EXT_BABEL_END_OPEN]) {
         lexer->advance(lexer, false);
         lexer->mark_end(lexer);
+        int32_t babel_prev = '[';
         while (!lexer->eof(lexer) && lexer->lookahead != '\n'
                && lexer->lookahead != '[') {
             if (lexer->lookahead == ']')
                 return emit_token(s, lexer, EXT_BABEL_END_OPEN, '[');
+            int32_t babel_c = lexer->lookahead;
             lexer->advance(lexer, false);
+            if (crosses_span_close(s, lexer, babel_c, babel_prev))
+                return emit_pending_as_text(s, lexer, valid_symbols, '[');
+            babel_prev = babel_c;
         }
         return emit_pending_as_text(s, lexer, valid_symbols, '[');
     }
@@ -1830,7 +1990,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             if (ok && lexer->lookahead == '-') lexer->advance(lexer, false);
             else ok = false;
             if (ok) ok = advance_digits(lexer, 2, &dg);
-            if (ok) ok = ts_interior_ok(lexer, close);
+            if (ok) ok = ts_interior_ok(s, lexer, close);
         }
         if (!ok)
             return emit_pending_as_text(s, lexer, valid_symbols, '-');
@@ -1863,14 +2023,14 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             lexer->mark_end(lexer);        /* every outcome is a 1-char token */
             int32_t first = lexer->lookahead;
             if (first == '{') {
-                if (sub_pre && braced_script_ahead(lexer))
+                if (sub_pre && braced_script_ahead(s, lexer))
                     return emit_token(s, lexer, EXT_SUBSCRIPT_TOKEN, '_');
                 return emit_pending_as_text(s, lexer, valid_symbols, '_');
             }
             bool ws_first = first == ' ' || first == '\t' || first == '\n'
                          || first == '\r' || lexer->eof(lexer);
             bool script_ok = false, close_ok = false;
-            scan_underscore_ahead(lexer, &script_ok, &close_ok);
+            scan_underscore_ahead(s, lexer, &script_ok, &close_ok);
             if (close_ok && !ws_first
                 && !(s->span_depth > 0
                      && s->span_stack[s->span_depth - 1] == '_'))
@@ -1890,7 +2050,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
                     || after == '\r' || lexer->eof(lexer));
         if (ok && s->span_depth > 0
             && s->span_stack[s->span_depth - 1] == marker) ok = false;
-        if (ok) ok = span_close_ahead(lexer, (int32_t)marker);
+        if (ok) ok = span_close_ahead(s, lexer, (int32_t)marker);
         if (!ok) return emit_pending_as_text(s, lexer, valid_symbols, (int32_t)marker);
         return open_span(s, lexer, valid_symbols, open_sym, marker);
     }

@@ -404,31 +404,45 @@ b*
   (plain_text))
 
 ==================
-Seventeenth nested marker is literal text
+Long alternating marker run degrades to literal text without ERROR
 ==================
 */*/*/*/*/*/*/*/*x*/*/*/*/*/*/*/*/*
 ---
 
 (inline_content
   (bold
-    (italic
-      (bold
-        (italic
-          (bold
-            (italic
-              (bold
-                (italic
-                  (bold
-                    (italic
-                      (bold
-                        (italic
-                          (bold
-                            (italic
-                              (bold
-                                (italic
-                                  (plain_text)
-                                  (plain_text)
-                                  (plain_text))))))))))))))))))
+    (plain_text))
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))
 
 ==================
 Inline src inside emphasis stays plain text
@@ -450,6 +464,83 @@ a-*x* y
 
 (inline_content
   (plain_text)
+  (bold
+    (plain_text))
+  (plain_text))
+
+==================
+Verbatim cannot swallow an enclosing bold close
+==================
+*a =b* c= d
+---
+
+(inline_content
+  (bold
+    (plain_text)
+    (plain_text)
+    (plain_text))
+  (plain_text)
+  (plain_text))
+
+==================
+Inner span cannot open past the enclosing close
+==================
+_+a_ +b+
+---
+
+(inline_content
+  (underline
+    (plain_text)
+    (plain_text))
+  (plain_text)
+  (strike
+    (plain_text)))
+
+==================
+Nested italic closes inside the enclosing bold
+==================
+*outer /i*nner/ end*
+---
+
+(inline_content
+  (bold
+    (plain_text)
+    (italic
+      (plain_text)
+      (plain_text)
+      (plain_text))
+    (plain_text)))
+
+==================
+Cookie cannot swallow an enclosing italic close
+==================
+/[/]
+---
+
+(inline_content
+  (italic
+    (plain_text))
+  (plain_text))
+
+==================
+Link cannot swallow an enclosing italic close
+==================
+/[[https://example.com]]
+---
+
+(inline_content
+  (italic
+    (plain_text)
+    (plain_text))
+  (plain_text))
+
+==================
+Alternating markers degrade without ERROR
+==================
+*/*/
+---
+
+(inline_content
   (bold
     (plain_text))
   (plain_text))
