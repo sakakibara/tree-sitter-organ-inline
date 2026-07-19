@@ -3,7 +3,7 @@
 # Per-platform output to avoid clobbering across hosts on a shared checkout:
 #   build/<os>-<arch>/org_inline.so
 
-.PHONY: build clean test spec-check test-spec
+.PHONY: build clean test spec-check test-spec test-no-error
 
 UNAME_S := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 UNAME_M := $(shell uname -m)
@@ -36,6 +36,15 @@ node_modules/.bin/tree-sitter:
 test: build
 	./node_modules/.bin/tree-sitter test
 	./scripts/test-crlf.sh
+	@node scripts/no-error-harness.js
+
+# Adversarial gate: parses the whole generated input space (every
+# corpus input + deterministic mutations + hostile generators) and
+# fails on ANY ERROR node or parser error-recovery (which is how
+# hidden MISSING tokens surface).  Deterministic and bounded; see
+# scripts/no-error-harness.js.
+test-no-error: build
+	@node scripts/no-error-harness.js
 
 # Verify spec/org-inline.abnf and grammar.js list the same set of named
 # rules.  Reads spec/.spec-check-ignores for shape-only ABNF rules
