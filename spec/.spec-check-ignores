@@ -10,7 +10,6 @@ line-end
 indent
 non-line
 non-bracket
-non-paren
 non-brace
 
 # Collective alias — grammar exposes each kind individually
@@ -38,6 +37,7 @@ snippet-char
 snippet-escape
 latex-char
 dayname-char
+bracket-call-args
 
 # Body / shape helpers — describe the structure of larger constructs
 link-protocol

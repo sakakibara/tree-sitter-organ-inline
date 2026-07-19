@@ -112,3 +112,27 @@ call_name(args)[unclosed
     (inline_call_args))
   (plain_text)
   (plain_text))
+
+==================
+Close bracket inside babel args is data
+==================
+call_name(ar]gs)
+---
+
+(inline_content
+  (inline_babel_call
+    (inline_call_name)
+    (inline_call_args)))
+
+==================
+Close paren inside babel headers is data
+==================
+call_name[)h](args)[)r]
+---
+
+(inline_content
+  (inline_babel_call
+    (inline_call_name)
+    (inline_call_args)
+    (inline_call_args)
+    (inline_call_args)))

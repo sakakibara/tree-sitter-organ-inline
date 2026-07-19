@@ -33,7 +33,6 @@ indent          =  *(SP / HTAB)
 non-line        =  %x00-09 / %x0B-FF                  ; any byte except LF
 non-bracket     =  %x20-3B / %x3D / %x3F-5B / %x5D-7E / %x80-FF
                    ; any byte except `<` `>` `[` `]`
-non-paren       =  %x20-27 / %x2A-7E / %x80-FF        ; any byte except `(` `)`
 non-brace       =  %x20-7C / %x7E-FF                  ; any byte except `}`
 
 ; ============================================================================
@@ -201,10 +200,11 @@ inline-src-escape   =  "\\" "}"
 ; Inline babel calls  (Worg §17 Inline Babel Calls)
 ; ============================================================================
 
-inline-babel-call =  "call_" inline-call-name [ "[" inline-call-args "]" ]
-                     "(" inline-call-args ")" [ "[" inline-call-args "]" ]
+inline-babel-call =  "call_" inline-call-name [ "[" bracket-call-args "]" ]
+                     "(" inline-call-args ")" [ "[" bracket-call-args "]" ]
 inline-call-name  =  1*(ALPHA / DIGIT / "_" / "-")
-inline-call-args  =  *non-paren
+inline-call-args  =  *(%x20-28 / %x2A-7E / %x80-FF)     ; any byte except `)`
+bracket-call-args =  *(%x20-5C / %x5E-7E / %x80-FF)     ; any byte except `]`
 
 ; ============================================================================
 ; Export snippets  (Worg §17 Export Snippets)
