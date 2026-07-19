@@ -116,16 +116,20 @@ target           =  "<<" 1*non-bracket ">>"
 timestamp-active   =  "<" ts-payload ">"
 timestamp-inactive =  "[" ts-payload "]"
 
-ts-payload         =  ts-date [SP ts-dayname]
-                       [SP (ts-time / ts-time-range)]
-                       [SP ts-repeater]
-                       [SP ts-repeater-alarm]            ; superset, see end
-                       [SP ts-repeater-filter]           ; superset, see end
-                       [SP ts-warning]
+ts-payload         =  ts-date [1*SP ts-dayname]
+                       [1*SP (ts-time / ts-time-range)]
+                       [1*SP ts-repeater]
+                       [1*SP ts-repeater-alarm]          ; superset, see end
+                       [1*SP ts-repeater-filter]         ; superset, see end
+                       [1*SP ts-warning] *SP
 
 ts-date            =  4DIGIT "-" 2DIGIT "-" 2DIGIT
-ts-dayname         =  3*5(ALPHA)                         ; e.g. Mon, Tue, Sun
-ts-time            =  2DIGIT ":" 2DIGIT
+; Emacs dayname-slot charset (org-ts-regexp0): everything except
+; `]` `+` digits `>` CR LF SP `-`; this grammar also excludes HTAB.
+ts-dayname         =  1*dayname-char
+dayname-char       =  %x21-2A / %x2C / %x2E-2F / %x3A-3D / %x3F-5C /
+                      %x5E-7E / %x80-FF
+ts-time            =  1*2DIGIT ":" 2DIGIT
 ts-time-range      =  ts-time "-" ts-time
 
 ts-repeater        =  ts-repeater-mark 1*DIGIT ts-unit

@@ -521,6 +521,11 @@ static bool try_link_plain(InlineState *s, TSLexer *lexer, const bool *valid_sym
  * or emit the consumed prefix as plain_text via emit_pending_as_text.
  * They never return false after consuming input. */
 
+/* Defined with the other timestamp field handlers, below; forward
+ * declared here since both open-site dispatchers validate the
+ * interior before opening the construct. */
+static bool ts_interior_ok(TSLexer *lexer, int32_t close_char);
+
 /* Called when lookahead is '<'. Advances past '<', then dispatches. */
 static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (lexer->lookahead != '<') return false;
@@ -633,12 +638,7 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
             if (!is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '<');
             lexer->advance(lexer, false);
         }
-        int32_t after = lexer->lookahead;
-        if (after != '>' && after != ' ') return emit_pending_as_text(s, lexer, valid_symbols, '<');
-        while (!lexer->eof(lexer) && lexer->lookahead != '\n'
-               && lexer->lookahead != '>')
-            lexer->advance(lexer, false);
-        if (lexer->lookahead != '>')
+        if (!ts_interior_ok(lexer, '>'))
             return emit_pending_as_text(s, lexer, valid_symbols, '<');
         /* Pattern confirmed: token = just '<' (mark_end was called after '<'). */
         s->ts_substate = TS_EXPECT_DATE;
@@ -799,12 +799,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
                 if (!is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '[');
                 lexer->advance(lexer, false);
             }
-            int32_t after = lexer->lookahead;
-            if (after != ']' && after != ' ') return emit_pending_as_text(s, lexer, valid_symbols, '[');
-            while (!lexer->eof(lexer) && lexer->lookahead != '\n'
-                   && lexer->lookahead != ']')
-                lexer->advance(lexer, false);
-            if (lexer->lookahead != ']')
+            if (!ts_interior_ok(lexer, ']'))
                 return emit_pending_as_text(s, lexer, valid_symbols, '[');
             s->ts_substate = TS_EXPECT_DATE;
             return emit_token(s, lexer, EXT_TS_OPEN_INACTIVE, '[');
@@ -1305,6 +1300,127 @@ static bool advance_digits(TSLexer *lexer, int n, int32_t *last) {
     return true;
 }
 
+/* Emacs dayname-slot charset (org-ts-regexp0): any char except
+ * `]` `+` digits `>` CR LF SP `-`.  Tabs are additionally excluded so
+ * the SP-separated field walk stays deterministic; a tabbed interior
+ * degrades to plain text instead. */
+static bool is_ts_dayname_char(int32_t c) {
+    return !(c == ']' || c == '+' || is_digit(c) || c == '>'
+          || c == '\r' || c == '\n' || c == ' ' || c == '-'
+          || c == '\t' || c == 0);
+}
+
+/* HH:MM with a 1-2 digit hour, per Emacs (`9:00` binds, `009:00`
+ * does not). */
+static bool scan_ts_time(TSLexer *lexer, int32_t *last) {
+    if (!is_digit(lexer->lookahead)) return false;
+    *last = lexer->lookahead;
+    lexer->advance(lexer, false);
+    if (is_digit(lexer->lookahead)) {
+        *last = lexer->lookahead;
+        lexer->advance(lexer, false);
+    }
+    if (lexer->lookahead != ':') return false;
+    lexer->advance(lexer, false);
+    return advance_digits(lexer, 2, last);
+}
+
+/* 1*DIGIT + unit, the tail shared by repeater / alarm / warning. */
+static bool scan_ts_period(TSLexer *lexer, int32_t *unit) {
+    if (!is_digit(lexer->lookahead)) return false;
+    while (is_digit(lexer->lookahead)) lexer->advance(lexer, false);
+    int32_t u = lexer->lookahead;
+    if (u != 'h' && u != 'd' && u != 'w' && u != 'm' && u != 'y') return false;
+    *unit = u;
+    lexer->advance(lexer, false);
+    return true;
+}
+
+/* Position: just past YYYY-MM-DD inside a candidate timestamp.  Pure
+ * lookahead over the exact field grammar (mirrors tsBody order in
+ * grammar.js): [1*SP dayname] [1*SP time|time-range] [1*SP repeater]
+ * [1*SP alarm] [1*SP filter] [1*SP warning] *SP close.  Emacs accepts
+ * arbitrary interior text here; whatever does not fit this field
+ * grammar degrades the whole bracket run to plain text -- matched-or-
+ * text, never ERROR.  Must classify exactly like try_ts_fields. */
+static bool ts_interior_ok(TSLexer *lexer, int32_t close_char) {
+    int stage = 0;   /* highest field consumed: 0 none, 1 dayname,
+                        2 time, 3 repeater, 4 alarm, 5 filter, 6 warning */
+    if (lexer->eof(lexer)) return false;
+    /* A field, if present at all, must be separated from the date by
+     * at least one space; try_ts_date's caller already verified this
+     * (Emacs rejects `<2024-01-01Mon>`).  Every LATER field boundary
+     * mirrors try_ts_fields, which treats its separator as optional
+     * (e.g. the repeater alarm `/Nu` binds with zero space). */
+    if (lexer->lookahead != close_char && lexer->lookahead != ' ') return false;
+    for (;;) {
+        if (lexer->eof(lexer)) return false;
+        if (lexer->lookahead == close_char) return true;
+        while (lexer->lookahead == ' ') lexer->advance(lexer, false);
+        if (lexer->lookahead == close_char) return true;
+        int32_t c = lexer->lookahead;
+        int32_t scratch = 0;
+        if (is_digit(c)) {
+            if (stage >= 2 || !scan_ts_time(lexer, &scratch)) return false;
+            if (lexer->lookahead == '-') {
+                lexer->advance(lexer, false);
+                if (!scan_ts_time(lexer, &scratch)) return false;
+            }
+            stage = 2;
+        } else if (c == '.') {
+            lexer->advance(lexer, false);
+            if (lexer->lookahead == '+') {                 /* .+Nu repeater */
+                if (stage >= 3) return false;
+                lexer->advance(lexer, false);
+                if (!scan_ts_period(lexer, &scratch)) return false;
+                stage = 3;
+            } else {                                       /* dayname led by '.' */
+                if (stage >= 1) return false;
+                while (is_ts_dayname_char(lexer->lookahead))
+                    lexer->advance(lexer, false);
+                if (lexer->lookahead != ' ' && lexer->lookahead != '>'
+                    && lexer->lookahead != ']') return false;
+                stage = 1;
+            }
+        } else if (c == '+') {
+            if (stage >= 3) return false;
+            lexer->advance(lexer, false);
+            if (lexer->lookahead == '+') lexer->advance(lexer, false);
+            if (!scan_ts_period(lexer, &scratch)) return false;
+            stage = 3;
+        } else if (c == '/') {
+            if (stage >= 4) return false;
+            lexer->advance(lexer, false);
+            if (!scan_ts_period(lexer, &scratch)) return false;
+            stage = 4;
+        } else if (c == '[') {
+            if (stage >= 5) return false;
+            lexer->advance(lexer, false);
+            while (lexer->lookahead != ']' && lexer->lookahead != '>'
+                   && lexer->lookahead != '\n' && !lexer->eof(lexer))
+                lexer->advance(lexer, false);
+            if (lexer->lookahead != ']') return false;
+            lexer->advance(lexer, false);
+            stage = 5;
+        } else if (c == '-') {
+            if (stage >= 6) return false;
+            lexer->advance(lexer, false);
+            if (lexer->lookahead == '-') lexer->advance(lexer, false);
+            if (!scan_ts_period(lexer, &scratch)) return false;
+            stage = 6;
+        } else if (is_ts_dayname_char(c)) {
+            if (stage >= 1) return false;
+            while (is_ts_dayname_char(lexer->lookahead))
+                lexer->advance(lexer, false);
+            if (lexer->lookahead != ' ' && lexer->lookahead != '>'
+                && lexer->lookahead != ']') return false;
+            stage = 1;
+        } else {
+            return false;
+        }
+    }
+}
+
 static bool try_ts_date(InlineState *s, TSLexer *lexer, const bool *valid_symbols) {
     if (s->ts_substate != TS_EXPECT_DATE) return false;
     if (!valid_symbols[EXT_TS_DATE_TOKEN]) return false;
@@ -1352,9 +1468,9 @@ static bool try_ts_fields(InlineState *s, TSLexer *lexer, const bool *valid_symb
         return try_ts_close(s, lexer, valid_symbols);
     }
 
-    /* Optional space separator: skip it so the token starts after the space */
-    if (lexer->lookahead == ' ') {
-        lexer->advance(lexer, true);   /* skip=true: space excluded from token start */
+    /* Optional space separator(s): skipped so the token starts after them */
+    while (lexer->lookahead == ' ') {
+        lexer->advance(lexer, true);
     }
 
     /* Now dispatch on the first char of the field */
@@ -1368,73 +1484,51 @@ static bool try_ts_fields(InlineState *s, TSLexer *lexer, const bool *valid_symb
         return try_ts_close(s, lexer, valid_symbols);
     }
 
-    /* Dayname: exactly 3-5 alphas followed by a field terminator; a 6th
-     * alpha disqualifies it (e.g. "Monday" is not a dayname). */
-    if (is_alpha(c) && valid_symbols[EXT_TS_DAYNAME_TOKEN]) {
-        int count = 0;
-        int32_t last = 0;
-        while (is_alpha(lexer->lookahead) && count < 6) {
-            last = lexer->lookahead;
-            lexer->advance(lexer, false);
-            count++;
-        }
-        int32_t term = lexer->lookahead;
-        if (count >= 3 && count <= 5
-            && (term == ' ' || term == '>' || term == ']'))
-            return emit_token(s, lexer, EXT_TS_DAYNAME_TOKEN, last);
-        return false;
-    }
-
-    /* Time or time range: digit digit ':' digit digit */
+    /* Time or time range: 1-2 digit hour, ':', 2-digit minutes */
     if (is_digit(c) && (valid_symbols[EXT_TS_TIME_TOKEN] || valid_symbols[EXT_TS_TIME_RANGE_TOKEN])) {
         int32_t dg_last = 0;
-        if (!advance_digits(lexer, 2, &dg_last)) return false;
-        if (lexer->lookahead != ':') return false;
-        lexer->advance(lexer, false);
-        if (!advance_digits(lexer, 2, &dg_last)) return false;
-        /* Check for time range: '-' followed by HH:MM */
+        if (!scan_ts_time(lexer, &dg_last)) return false;
         if (lexer->lookahead == '-' && valid_symbols[EXT_TS_TIME_RANGE_TOKEN]) {
             lexer->advance(lexer, false);
-            if (!advance_digits(lexer, 2, &dg_last)) return false;
-            if (lexer->lookahead != ':') return false;
-            lexer->advance(lexer, false);
-            if (!advance_digits(lexer, 2, &dg_last)) return false;
+            if (!scan_ts_time(lexer, &dg_last)) return false;
             return emit_token(s, lexer, EXT_TS_TIME_RANGE_TOKEN, dg_last);
         }
         if (!valid_symbols[EXT_TS_TIME_TOKEN]) return false;
         return emit_token(s, lexer, EXT_TS_TIME_TOKEN, dg_last);
     }
 
-    /* Repeater: (.+|++|+) digit+ unit
-     * Just the basic period; the optional `/Nu` alarm half (org-habit
-     * `.+P/Q` syntax) and the optional `[filter]` skip-filter are
-     * separate tokens so they highlight independently. */
+    /* Repeater: (.+|++|+) digit+ unit.  A '.' not followed by '+' falls
+     * through to the dayname rule (daynames may start with '.'). */
     if ((c == '+' || c == '.') && valid_symbols[EXT_TS_REPEATER_TOKEN]) {
+        int32_t u = 0;
         if (c == '.') {
             lexer->advance(lexer, false);
-            if (lexer->lookahead != '+') return false;
+            if (lexer->lookahead != '+') {
+                if (!valid_symbols[EXT_TS_DAYNAME_TOKEN]) return false;
+                int32_t last = '.';
+                while (is_ts_dayname_char(lexer->lookahead)) {
+                    last = lexer->lookahead;
+                    lexer->advance(lexer, false);
+                }
+                int32_t term = lexer->lookahead;
+                if (term == ' ' || term == '>' || term == ']')
+                    return emit_token(s, lexer, EXT_TS_DAYNAME_TOKEN, last);
+                return false;
+            }
             lexer->advance(lexer, false);
         } else {
-            lexer->advance(lexer, false);  /* consume '+' */
+            lexer->advance(lexer, false);
             if (lexer->lookahead == '+') lexer->advance(lexer, false);
         }
-        if (!is_digit(lexer->lookahead)) return false;
-        while (is_digit(lexer->lookahead)) lexer->advance(lexer, false);
-        int32_t u = lexer->lookahead;
-        if (u != 'h' && u != 'd' && u != 'w' && u != 'm' && u != 'y') return false;
-        lexer->advance(lexer, false);
+        if (!scan_ts_period(lexer, &u)) return false;
         return emit_token(s, lexer, EXT_TS_REPEATER_TOKEN, u);
     }
 
-    /* Repeater alarm: `/Nu` (where u in {h/d/w/m/y}). Per Emacs `org-habit`,
-     * this lives between the repeater and the closing bracket. */
+    /* Repeater alarm: /Nu (org-habit) */
     if (c == '/' && valid_symbols[EXT_TS_REPEATER_ALARM_TOKEN]) {
+        int32_t u = 0;
         lexer->advance(lexer, false);
-        if (!is_digit(lexer->lookahead)) return false;
-        while (is_digit(lexer->lookahead)) lexer->advance(lexer, false);
-        int32_t u = lexer->lookahead;
-        if (u != 'h' && u != 'd' && u != 'w' && u != 'm' && u != 'y') return false;
-        lexer->advance(lexer, false);
+        if (!scan_ts_period(lexer, &u)) return false;
         return emit_token(s, lexer, EXT_TS_REPEATER_ALARM_TOKEN, u);
     }
 
@@ -1453,16 +1547,28 @@ static bool try_ts_fields(InlineState *s, TSLexer *lexer, const bool *valid_symb
         return emit_token(s, lexer, EXT_TS_REPEATER_FILTER_TOKEN, ']');
     }
 
-    /* Warning: (--|-)  digit+ unit */
+    /* Warning: (--|-) digit+ unit */
     if (c == '-' && valid_symbols[EXT_TS_WARNING_TOKEN]) {
+        int32_t u = 0;
         lexer->advance(lexer, false);
         if (lexer->lookahead == '-') lexer->advance(lexer, false);
-        if (!is_digit(lexer->lookahead)) return false;
-        while (is_digit(lexer->lookahead)) lexer->advance(lexer, false);
-        int32_t u = lexer->lookahead;
-        if (u != 'h' && u != 'd' && u != 'w' && u != 'm' && u != 'y') return false;
-        lexer->advance(lexer, false);
+        if (!scan_ts_period(lexer, &u)) return false;
         return emit_token(s, lexer, EXT_TS_WARNING_TOKEN, u);
+    }
+
+    /* Dayname: 1+ chars from the Emacs dayname charset, terminated by
+     * a space or the close bracket.  Tried last so 10:00 / +1w / /2d /
+     * [wd] / -1d / .+3d bind their structured fields first. */
+    if (is_ts_dayname_char(c) && valid_symbols[EXT_TS_DAYNAME_TOKEN]) {
+        int32_t last = 0;
+        while (is_ts_dayname_char(lexer->lookahead)) {
+            last = lexer->lookahead;
+            lexer->advance(lexer, false);
+        }
+        int32_t term = lexer->lookahead;
+        if (term == ' ' || term == '>' || term == ']')
+            return emit_token(s, lexer, EXT_TS_DAYNAME_TOKEN, last);
+        return false;
     }
 
     return false;

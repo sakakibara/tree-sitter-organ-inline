@@ -35,6 +35,7 @@ inline-src-escape
 snippet-char
 snippet-escape
 latex-char
+dayname-char
 
 # Body / shape helpers — describe the structure of larger constructs
 link-protocol

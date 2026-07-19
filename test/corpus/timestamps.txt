@@ -77,7 +77,7 @@ Angle date without closing bracket is plain text
   (plain_text))
 
 ==================
-Six-letter word after date is not a dayname
+Long dayname parses (Emacs dayname charset)
 ==================
 <2024-01-01 Monday>
 ---
@@ -85,8 +85,7 @@ Six-letter word after date is not a dayname
 (inline_content
   (timestamp_active
     (ts_date)
-    (ERROR
-      (UNEXPECTED ' '))))
+    (ts_dayname)))
 
 ==================
 Active timestamp range
@@ -180,3 +179,67 @@ Time without dayname
   (timestamp_active
     (ts_date)
     (ts_time)))
+
+==================
+Unicode dayname parses
+==================
+<2024-01-01 月曜日>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_dayname)))
+
+==================
+One-letter dayname parses
+==================
+<2024-01-01 X>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_dayname)))
+
+==================
+Short-hour time parses
+==================
+<2024-01-01 9:00>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_time)))
+
+==================
+Double space before dayname parses
+==================
+<2024-01-01  Mon>
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date)
+    (ts_dayname)))
+
+==================
+Digit-led interior word degrades to plain text without ERROR
+==================
+<2024-01-01 12abc>
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
+
+==================
+Two interior words degrade to plain text without ERROR
+==================
+<2024-01-01 Mon day>
+---
+
+(inline_content
+  (plain_text)
+  (plain_text))
