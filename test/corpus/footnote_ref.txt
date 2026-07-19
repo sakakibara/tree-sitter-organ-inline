@@ -50,3 +50,14 @@ Space in label is not a footnote
 (inline_content
   (plain_text)
   (plain_text))
+
+==================
+Slash before fn is not a footnote reference
+==================
+[/fn:x]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text))
