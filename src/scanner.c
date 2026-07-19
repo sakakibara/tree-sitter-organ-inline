@@ -591,7 +591,7 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
         return emit_token(s, lexer, EXT_LINK_RADIO_TOKEN, '<');
     }
 
-    /* Diary timestamp: `<%%(SEXP)>` — sexp form per Emacs `org-element`.
+    /* Diary timestamp: `<%%(SEXP)>` -- sexp form per Emacs `org-element`.
      * Captured as a single opaque token; sub-decomposition is deferred. */
     if (lexer->lookahead == '%' && valid_symbols[EXT_TS_DIARY_TOKEN]) {
         lexer->advance(lexer, false);
@@ -674,7 +674,7 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
     }
 
     /* No `<` construct matched.  A lone trailing `<` at end of input would
-     * be orphaned (the bracket was consumed) — emit it as literal text. */
+     * be orphaned (the bracket was consumed) -- emit it as literal text. */
     return emit_pending_as_text(s, lexer, valid_symbols, '<');
 }
 
@@ -720,7 +720,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
     lexer->advance(lexer, false);  /* consume first '[' */
     lexer->mark_end(lexer);
 
-    /* Regular link: '[[...]]'. We emit a ZERO-WIDTH validator token —
+    /* Regular link: '[[...]]'. We emit a ZERO-WIDTH validator token --
      * the JS rule consumes the literal `[[`, target text, optional
      * `][description]`, and `]]` so each component is a named node.
      * link_regular_shape_ok validates the escape-aware target/description
@@ -833,7 +833,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         if (lexer->lookahead != ':')
             return emit_pending_as_text(s, lexer, valid_symbols, 'e');
         /* Validate a closing `]` exists before end-of-line before
-         * committing; otherwise `[cite…` is literal text, not a citation
+         * committing; otherwise `[cite...` is literal text, not a citation
          * (the advances here are re-lexed by the citation sub-tokenizer). */
         while (!lexer->eof(lexer) && lexer->lookahead != '\n') {
             if (lexer->lookahead == ']') {
@@ -878,7 +878,7 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
     }
 
     /* No `[` construct matched.  A lone trailing `[` at end of input would
-     * be orphaned (the bracket was consumed) — emit it as literal text. */
+     * be orphaned (the bracket was consumed) -- emit it as literal text. */
     return emit_pending_as_text(s, lexer, valid_symbols, '[');
 }
 
@@ -1426,7 +1426,7 @@ static bool try_ts_fields(InlineState *s, TSLexer *lexer, const bool *valid_symb
         return emit_token(s, lexer, EXT_TS_REPEATER_TOKEN, u);
     }
 
-    /* Repeater alarm: `/Nu` (where u ∈ h/d/w/m/y). Per Emacs `org-habit`,
+    /* Repeater alarm: `/Nu` (where u in {h/d/w/m/y}). Per Emacs `org-habit`,
      * this lives between the repeater and the closing bracket. */
     if (c == '/' && valid_symbols[EXT_TS_REPEATER_ALARM_TOKEN]) {
         lexer->advance(lexer, false);
@@ -1523,7 +1523,7 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
             s->citation_state = 2;
             return emit_token(s, lexer, EXT_CITATION_COLON, cl_last);
         }
-        /* Malformed citation — fall through to plain scanning, reset state. */
+        /* Malformed citation -- fall through to plain scanning, reset state. */
         s->citation_state = 0;
     }
     if (s->citation_state == 2) {
