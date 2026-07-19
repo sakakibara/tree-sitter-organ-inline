@@ -1740,13 +1740,33 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
 
     if (lexer->lookahead == '$' && try_latex_dollar(s, lexer, valid_symbols)) return true;
 
-    /* Timestamp range separator: `--` directly before `<` or `[`. */
+    /* Timestamp range separator: `--` directly before a COMPLETE valid
+     * timestamp.  The grammar commits to a range after this token, so
+     * emitting it in front of a malformed tail would strand the parse;
+     * on any mismatch the consumed dash run degrades to plain text. */
     if (lexer->lookahead == '-' && valid_symbols[EXT_TS_RANGE_SEPARATOR]) {
         lexer->advance(lexer, false);
-        if (lexer->lookahead != '-') return false;
-        lexer->advance(lexer, false);
-        if (lexer->lookahead != '<' && lexer->lookahead != '[') return false;
         lexer->mark_end(lexer);
+        if (lexer->lookahead != '-')
+            return emit_pending_as_text(s, lexer, valid_symbols, '-');
+        lexer->advance(lexer, false);
+        lexer->mark_end(lexer);                 /* token = `--` */
+        int32_t open = lexer->lookahead;
+        bool ok = (open == '<' || open == '[');
+        if (ok) {
+            int32_t close = (open == '<') ? '>' : ']';
+            int32_t dg = 0;
+            lexer->advance(lexer, false);
+            ok = advance_digits(lexer, 4, &dg)
+              && lexer->lookahead == '-';
+            if (ok) { lexer->advance(lexer, false); ok = advance_digits(lexer, 2, &dg); }
+            if (ok && lexer->lookahead == '-') lexer->advance(lexer, false);
+            else ok = false;
+            if (ok) ok = advance_digits(lexer, 2, &dg);
+            if (ok) ok = ts_interior_ok(lexer, close);
+        }
+        if (!ok)
+            return emit_pending_as_text(s, lexer, valid_symbols, '-');
         return emit_token(s, lexer, EXT_TS_RANGE_SEPARATOR, '-');
     }
 

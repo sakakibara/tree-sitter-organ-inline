@@ -243,3 +243,27 @@ Two interior words degrade to plain text without ERROR
 (inline_content
   (plain_text)
   (plain_text))
+
+==================
+Dangling dash after a timestamp degrades to plain text without ERROR
+==================
+<2026-04-28>-
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date))
+  (plain_text))
+
+==================
+Range with an unclosed second timestamp degrades the tail without ERROR
+==================
+<2026-04-28>--<2026-04-30
+---
+
+(inline_content
+  (timestamp_active
+    (ts_date))
+  (plain_text)
+  (plain_text)
+  (plain_text))
