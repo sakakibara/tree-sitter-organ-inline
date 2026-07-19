@@ -160,3 +160,16 @@ call_compute(arg1)
     (inline_call_name)
     (inline_call_args))
   (plain_text))
+
+==================
+Failed cookie probe degrades to plain text without ERROR
+==================
+[%x] [/x]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))

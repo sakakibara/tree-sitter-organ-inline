@@ -151,3 +151,17 @@ Digits are valid style chars
     (citation_style)
     (citation_reference
       (citation_key))))
+
+==================
+Slash before cite is not a citation
+==================
+[/cite:@k]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text))

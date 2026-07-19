@@ -751,25 +751,23 @@ static bool try_bracket_open(InlineState *s, TSLexer *lexer, const bool *valid_s
         return emit_pending_as_text(s, lexer, valid_symbols, '[');
     }
 
-    /* Statistics cookie with no leading digits: '[%]' or '[/digits]' */
-    if (want_stats_cookie) {
-        if (lexer->lookahead == '%') {
-            lexer->advance(lexer, false);
-            if (lexer->lookahead == ']') {
-                lexer->advance(lexer, false);
-                lexer->mark_end(lexer);
-                return emit_token(s, lexer, EXT_STATISTICS_COOKIE_TOKEN, ']');
-            }
-        } else if (lexer->lookahead == '/') {
-            lexer->advance(lexer, false);
+    /* Statistics cookie with no leading digits: '[%]' or '[/digits]'.
+     * A failed probe must NOT fall through -- chars are consumed, and
+     * the citation/footnote branches below would otherwise match at
+     * the wrong offset (`[/cite:...]` is plain text, not a citation). */
+    if (want_stats_cookie && (lexer->lookahead == '%' || lexer->lookahead == '/')) {
+        int32_t first = lexer->lookahead;
+        lexer->advance(lexer, false);
+        if (first == '/') {
             while (!lexer->eof(lexer) && is_digit(lexer->lookahead))
                 lexer->advance(lexer, false);
-            if (lexer->lookahead == ']') {
-                lexer->advance(lexer, false);
-                lexer->mark_end(lexer);
-                return emit_token(s, lexer, EXT_STATISTICS_COOKIE_TOKEN, ']');
-            }
         }
+        if (lexer->lookahead == ']') {
+            lexer->advance(lexer, false);
+            lexer->mark_end(lexer);
+            return emit_token(s, lexer, EXT_STATISTICS_COOKIE_TOKEN, ']');
+        }
+        return emit_pending_as_text(s, lexer, valid_symbols, '[');
     }
 
     /* Statistics cookie OR timestamp inactive: '[' + digit */
