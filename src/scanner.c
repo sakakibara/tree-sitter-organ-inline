@@ -309,6 +309,18 @@ static bool emit_pending_as_text(InlineState *s, TSLexer *lexer,
     return emit_token(s, lexer, EXT_PLAIN_TEXT_TOKEN, last);
 }
 
+/* Guards the fixed-size span_stack array (SPAN_STACK_MAX slots) against
+ * overflow.  With only four distinct markers and crosses_span_close's
+ * boundary check keyed on stack MEMBERSHIP rather than per-level
+ * identity, reusing any marker below the top poisons every shallower
+ * open span's own close-ahead search (that search must scan past the
+ * reused marker's close, which -- needing non-whitespace before it to
+ * be a close at all -- is indistinguishable from the ancestor's own
+ * plausible close); the deepest depth reachable through this
+ * dispatcher is believed to be 4, one per marker, not 16.  Kept as
+ * memory-safety defense-in-depth regardless: it is the only thing
+ * standing between the leftmost-extent rules and an out-of-bounds
+ * write if those rules ever loosen. */
 static bool open_span(InlineState *s, TSLexer *lexer,
                       const bool *valid_symbols,
                       int open_sym, uint8_t marker) {

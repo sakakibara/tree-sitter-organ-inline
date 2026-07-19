@@ -535,6 +535,18 @@ Link cannot swallow an enclosing italic close
   (plain_text))
 
 ==================
+Angle link scheme cannot swallow an enclosing italic close
+==================
+/<https://x.y>
+---
+
+(inline_content
+  (italic
+    (plain_text)
+    (plain_text))
+  (plain_text))
+
+==================
 Alternating markers degrade without ERROR
 ==================
 */*/
