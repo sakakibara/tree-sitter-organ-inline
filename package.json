@@ -6,11 +6,6 @@
   "scripts": {
     "test": "tree-sitter test"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "tree-sitter-cli"
-    ]
-  },
   "devDependencies": {
     "tree-sitter-cli": "^0.24.0"
   }
