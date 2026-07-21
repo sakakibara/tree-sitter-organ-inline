@@ -3,7 +3,11 @@
 # Per-platform output to avoid clobbering across hosts on a shared checkout:
 #   build/<os>-<arch>/org_inline.so
 
-.PHONY: build clean test spec-check test-spec test-no-error
+# The default build needs only a C compiler: parser.c and the tree_sitter
+# headers are committed.  `make generate` (maintainers, after a grammar.js
+# edit) is the only target that needs Node + pnpm/npm for tree-sitter-cli.
+
+.PHONY: build generate check-generated clean test spec-check test-spec test-no-error _freshness
 
 UNAME_S := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 UNAME_M := $(shell uname -m)
@@ -15,7 +19,18 @@ INLINE_SOURCES = src/parser.c src/scanner.c
 INLINE_HEADERS =
 INLINE_CFLAGS  = -std=c99 -O2 -Wall -Wextra -Wpedantic -fPIC -I src
 
-build: $(INLINE_SO)
+build: _freshness $(INLINE_SO)
+
+# Warn (never fail) when grammar.js has uncommitted edits that the
+# committed parser.c hasn't caught up to.  Gated on an actual uncommitted
+# grammar.js change so a fresh clone or tarball stays silent; CI's
+# check-generated is the hard guard.
+_freshness:
+	@if git rev-parse --git-dir >/dev/null 2>&1 \
+	   && ! git diff --quiet -- grammar.js 2>/dev/null \
+	   && [ src/parser.c -ot grammar.js ]; then \
+		printf 'WARNING: grammar.js edited since src/parser.c was generated; run `make generate`.\n' >&2; \
+	fi
 
 $(BUILD_DIR):
 	@mkdir -p $@
@@ -23,8 +38,18 @@ $(BUILD_DIR):
 $(INLINE_SO): $(INLINE_SOURCES) $(INLINE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(INLINE_CFLAGS) -shared -o $@ $(INLINE_SOURCES)
 
-src/parser.c: grammar.js node_modules/.bin/tree-sitter
+# src/parser.c, src/grammar.json, src/node-types.json and src/tree_sitter/*.h
+# are generated from grammar.js and committed so the default build needs no
+# tree-sitter-cli.  Maintainer-only; deliberately NOT a build prerequisite,
+# so a missing node_modules/ (every fresh clone) can't drag the npm toolchain
+# into a build that only needs a C compiler.
+generate: node_modules/.bin/tree-sitter
 	./node_modules/.bin/tree-sitter generate
+
+# CI guard: regenerating from grammar.js must reproduce the committed
+# sources byte-for-byte.
+check-generated: generate
+	git diff --exit-code -- src/parser.c src/grammar.json src/node-types.json src/tree_sitter
 
 node_modules/.bin/tree-sitter:
 	@if command -v pnpm >/dev/null 2>&1; then \
