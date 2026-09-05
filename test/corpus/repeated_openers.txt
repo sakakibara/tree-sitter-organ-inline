@@ -1,0 +1,284 @@
+==================
+Unclosed link opener run does not suppress a link on the next line
+==================
+[[[[
+[[t][d]]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (link_regular
+    target: (link_target)
+    description: (link_description)))
+
+==================
+Unclosed math opener run does not suppress a fragment on the next line
+==================
+\(\(\(
+\(m\)
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (latex_fragment))
+
+==================
+Unclosed display-math opener run does not suppress a fragment on the next line
+==================
+\[\[\[
+\[m\]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (latex_fragment))
+
+==================
+Unclosed braced-subscript run does not suppress a subscript on the next line
+==================
+a_{a_{
+a_{b}
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (subscript))
+
+==================
+Unclosed braced-superscript run does not suppress a superscript on the next line
+==================
+a^{a^{
+a^{b}
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (superscript))
+
+==================
+Unclosed inline-src run does not suppress a src block on the next line
+==================
+src_src_src_
+src_py{b}
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (inline_src_block
+    language: (inline_src_language)
+    body: (inline_src_body)))
+
+==================
+Unclosed babel-call run does not suppress a call on the next line
+==================
+call_call_
+call_f()
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (inline_babel_call
+    name: (inline_call_name)
+    arguments: (inline_call_args)))
+
+==================
+Link run reaching end of line inside the description does not suppress the next line
+==================
+[[a][b
+[[c][d]]
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (link_regular
+    target: (link_target)
+    description: (link_description)))
+
+==================
+Unclosed link opener run does not suppress a math fragment beside it
+==================
+[[[[ \(m\)
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (latex_fragment))
+
+==================
+Unclosed inline-src run does not suppress a babel call beside it
+==================
+src_src_ call_f()
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (inline_babel_call
+    name: (inline_call_name)
+    arguments: (inline_call_args)))
+
+==================
+Unclosed verbatim run does not suppress a verbatim span on the next line
+==================
+=a =a =a
+=v=
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (verbatim))
+
+==================
+Unclosed code run does not suppress a code span on the next line
+==================
+~a ~a ~a
+~c~
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (code))
+
+==================
+Unclosed bold run does not suppress a bold span two lines later
+==================
+*a *a *a
+
+*b*
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (bold
+    (plain_text)))
+
+==================
+Unclosed italic run does not suppress an italic span two lines later
+==================
+/a /a /a
+
+/i/
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (italic
+    (plain_text)))
+
+==================
+Unclosed underline run does not suppress an underline span two lines later
+==================
+_a _a _a
+
+_u_
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (underline
+    (plain_text)))
+
+==================
+Unclosed strike run does not suppress a strike span two lines later
+==================
++a +a +a
+
++s+
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (strike
+    (plain_text)))
+
+==================
+Unclosed verbatim run does not suppress a code span beside it
+==================
+=a =a ~c~
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (code))
+
+==================
+Unclosed bold run does not suppress a subscript beside it
+==================
+*a *a a_b
+---
+
+(inline_content
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (plain_text)
+  (subscript))

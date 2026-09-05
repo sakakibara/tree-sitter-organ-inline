@@ -7,7 +7,7 @@
 # headers are committed.  `make generate` (maintainers, after a grammar.js
 # edit) is the only target that needs Node + pnpm/npm for tree-sitter-cli.
 
-.PHONY: build generate check-generated clean test spec-check test-spec test-no-error _freshness
+.PHONY: build generate check-generated clean test spec-check test-spec test-no-error test-stress _freshness
 
 UNAME_S := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 UNAME_M := $(shell uname -m)
@@ -58,18 +58,26 @@ node_modules/.bin/tree-sitter:
 		npm install --silent; \
 	fi
 
-test: build
+test: build node_modules/.bin/tree-sitter
 	./node_modules/.bin/tree-sitter test
 	./scripts/test-crlf.sh
 	@node scripts/no-error-harness.js
+	@node scripts/large-input-stress-test.js
 
 # Adversarial gate: parses the whole generated input space (every
 # corpus input + deterministic mutations + hostile generators) and
 # fails on ANY ERROR node or parser error-recovery (which is how
 # hidden MISSING tokens surface).  Deterministic and bounded; see
 # scripts/no-error-harness.js.
-test-no-error: build
+test-no-error: build node_modules/.bin/tree-sitter
 	@node scripts/no-error-harness.js
+
+# Parse-time gate for long single lines: the no-ERROR harness caps its
+# inputs at 4096 bytes, so only this tier can see a construct that
+# re-walks the rest of its line per candidate position.  Bounded and
+# killed on the bound; see scripts/large-input-stress-test.js.
+test-stress: build node_modules/.bin/tree-sitter
+	@node scripts/large-input-stress-test.js
 
 # Verify spec/org-inline.abnf and grammar.js list the same set of named
 # rules.  Reads spec/.spec-check-ignores for shape-only ABNF rules
@@ -82,7 +90,7 @@ spec-check:
 # Behavior matching: feeds each `+ input` line through the parser and
 # asserts the named node appears; feeds each `- input` and asserts it
 # does not.  Stronger than rule-name sync alone.
-test-spec: build
+test-spec: build node_modules/.bin/tree-sitter
 	@node scripts/test-rule-examples.js
 
 clean:

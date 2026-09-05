@@ -63,3 +63,55 @@ jobs:
           node-version: '22'
 
       - run: make check-generated
+
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: setup node (for tree-sitter-cli)
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: corpus, line-ending, no-ERROR and parse-time gates
+        shell: bash
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee test.log
+
+      # A gate that runs zero checks passes silently, which is the way a
+      # suite rots without anyone noticing.  Assert each tier actually
+      # did work, with floors well under today's counts so ordinary
+      # growth never trips them.
+      - name: verify the gates were not skipped
+        shell: bash
+        run: |
+          fail() { echo "FAIL: $1"; exit 1; }
+          corpus=$(grep -cE '^[[:space:]]+[0-9]+\. ' test.log || true)
+          [ "${corpus:-0}" -ge 150 ] \
+            || fail "corpus suite ran ${corpus:-0} tests, expected >= 150 (corpus missing or not run)"
+          inputs=$(sed -n 's/^checked \([0-9][0-9]*\) inputs, 0 failed$/\1/p' test.log)
+          [ "${inputs:-0}" -ge 10000 ] \
+            || fail "no-ERROR harness checked ${inputs:-0} inputs, expected >= 10000"
+          shapes=$(grep -c '^PASS  ' test.log || true)
+          [ "${shapes:-0}" -ge 25 ] \
+            || fail "parse-time tier ran ${shapes:-0} shapes, expected >= 25"
+          grep -q 'PASS: CRLF line break' test.log \
+            || fail "CRLF line-ending check did not run"
+          grep -q 'PASS: CR excluded from underline close' test.log \
+            || fail "bare-CR check did not run"
+          echo "PASS: $corpus corpus tests, $inputs adversarial inputs, $shapes parse-time shapes"
+
+      # Also exercise the standalone target: a tier only ever invoked
+      # through `make test` can break on its own and stay unnoticed.
+      - name: parse-time tier standalone
+        run: make test-stress
+
+      - name: per-rule spec examples
+        run: make test-spec

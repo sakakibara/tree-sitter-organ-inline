@@ -60,6 +60,55 @@ enum InlineExternal {
 #define TS_EXPECT_DATE    1
 #define TS_EXPECT_FIELDS  2
 
+/* eol_no_close bits.  Each marks a delimiter that a probe has already
+ * proven absent between the probe's own start and the end of the line;
+ * see the field's comment in InlineState. */
+#define EOL_NO_LINK_CLOSE      0x0001  /* `]`  ending a `[[...]]` part     */
+#define EOL_NO_MATH_PAREN      0x0002  /* `\)` closing `\(...\)`           */
+#define EOL_NO_MATH_BRACKET    0x0004  /* `\]` closing `\[...\]`           */
+#define EOL_NO_SCRIPT_BRACE    0x0008  /* `}`  closing `_{...}` / `^{...}` */
+#define EOL_NO_SRC_BRACE       0x0010  /* `{`  opening a src_LANG body     */
+#define EOL_NO_CALL_PAREN      0x0020  /* `(`  opening call_NAME args      */
+#define EOL_NO_VERBATIM_CLOSE  0x0040  /* `=`  closing a verbatim span     */
+#define EOL_NO_CODE_CLOSE      0x0080  /* `~`  closing a code span         */
+#define EOL_NO_BOLD_CLOSE      0x0100  /* `*`  closing a bold span         */
+#define EOL_NO_ITALIC_CLOSE    0x0200  /* `/`  closing an italic span      */
+#define EOL_NO_UNDERLINE_CLOSE 0x0400  /* `_`  closing an underline span   */
+#define EOL_NO_STRIKE_CLOSE    0x0800  /* `+`  closing a strike span       */
+/* scan_underscore_ahead's close rule rejects one more pre-char (`\r`)
+ * than span_close_ahead's, so its answer gets its own bit rather than
+ * sharing EOL_NO_UNDERLINE_CLOSE. */
+#define EOL_NO_USCORE_CLOSE    0x1000  /* `_` close, underscore-ahead rule */
+
+/* Characters of row re-walking one line may spend on `lexer->get_column`
+ * before the scanner stops asking; see the call site for why the call
+ * has to happen at all.
+ *
+ * The trade this number sets, both halves measured:
+ *
+ *  - Up.  Asking marks the token column-dependent, so tree-sitter will
+ *    not reuse it after an edit shifts its column.  Past the budget that
+ *    protection stops, and an edit landing there can leave an
+ *    incremental reparse of the line different from a fresh parse of it.
+ *    The budget is spent as a sum of columns, so it buys a protected
+ *    line length of about sqrt(budget): measured against edits placed
+ *    late on a line, 4096 covered lines under ~270 characters, 65536 up
+ *    to ~400, 262144 up to ~700, 1048576 up to ~1500.
+ *
+ *  - Down.  The budget is spent once per LINE, so its cost scales with
+ *    the line count, not the document size.  On the stress tier's
+ *    200 x 4 KB lines (bound 5000 ms): 4096 -> 246 ms, 262144 -> 443 ms,
+ *    1048576 -> 1066 ms, and unbudgeted -> 2997 ms.
+ *
+ * 262144 is the largest value that still leaves several times its own
+ * measured cost as headroom under that bound for a slower machine;
+ * 1048576 protects longer lines but spends 85% of the headroom.  Beyond
+ * the budget the weaker line_tokens barrier still applies, which is why
+ * the residue there is 10 of 112 rather than 46.  Raising the budget
+ * only ever costs time, never correctness -- re-measure the "many long
+ * lines" shape in scripts/large-input-stress-test.js if you do. */
+#define COLUMN_BUDGET 262144
+
 typedef struct {
     uint8_t span_stack[SPAN_STACK_MAX];
     uint8_t span_depth;
@@ -73,6 +122,44 @@ typedef struct {
      * emission updates it (see emit_token); the emphasis, verbatim,
      * and script pre-char rules read it. */
     int32_t prev_char;
+    /* Delimiters already proven absent from here to the end of the line
+     * (EOL_NO_* bits).  A probe that gives up only after walking to the
+     * newline has answered the same question for every later position on
+     * the line, so recording the answer stops one failed probe per
+     * candidate position from re-walking the whole line -- the shape
+     * that makes an unclosed `[[`, `\(`, `_{`, `src_`, `call_`, `=`, `~`
+     * or emphasis-marker run quadratic in the line's length.  Cleared
+     * where plain_text passes a newline and at each range start; carried
+     * in the serialized state so a parse-stack version can never inherit
+     * an answer that was established past its own position.
+     *
+     * Sound because each answer is the absence of a delimiter over a
+     * region, and every later probe of the same construct on the line
+     * searches a suffix of that region under the same close rule.  A
+     * probe that gave up for any other reason (a span close crossed, a
+     * shape mismatch) proves nothing and records nothing. */
+    uint16_t eol_no_close;
+    /* Characters `lexer->get_column` has already re-walked for the
+     * current line, against COLUMN_BUDGET.  Reset with eol_no_close. */
+    uint32_t column_spent;
+    /* Index of this token within its line, and nothing reads it: it
+     * exists purely to be part of the serialized state.  Tree-sitter
+     * will not reuse an external token whose serialized scanner state
+     * differs from the state now reached at that position, so a field
+     * that advances with every emission stops the rest of a line being
+     * reused once an edit has changed how many tokens precede it.  That
+     * is the same protection `lexer->get_column` buys by marking a token
+     * column-dependent, except it costs nothing and does not run out
+     * with COLUMN_BUDGET -- but it is strictly weaker, because an edit
+     * that changes byte lengths without changing the token count leaves
+     * the index alone where a column would have moved.  The two are
+     * complementary and both are kept: measured against edits placed
+     * late on a line, the budget alone left 46 of 112 reparses differing
+     * from a fresh parse beyond its reach, the index alone 10 of 112 at
+     * every length, and the pair 0 within the budget and 10 of 112
+     * beyond it.  Reset per line so an edit on one line does not
+     * renumber, and so stop reuse of, every line after it. */
+    uint32_t line_tokens;
 } InlineState;
 
 void *tree_sitter_org_inline_external_scanner_create(void) {
@@ -95,6 +182,16 @@ unsigned tree_sitter_org_inline_external_scanner_serialize(void *p, char *b) {
     b[i++] = (char)((s->prev_char >> 8) & 0xFF);
     b[i++] = (char)((s->prev_char >> 16) & 0xFF);
     b[i++] = (char)((s->prev_char >> 24) & 0xFF);
+    b[i++] = (char)(s->eol_no_close & 0xFF);
+    b[i++] = (char)((s->eol_no_close >> 8) & 0xFF);
+    b[i++] = (char)(s->column_spent & 0xFF);
+    b[i++] = (char)((s->column_spent >> 8) & 0xFF);
+    b[i++] = (char)((s->column_spent >> 16) & 0xFF);
+    b[i++] = (char)((s->column_spent >> 24) & 0xFF);
+    b[i++] = (char)(s->line_tokens & 0xFF);
+    b[i++] = (char)((s->line_tokens >> 8) & 0xFF);
+    b[i++] = (char)((s->line_tokens >> 16) & 0xFF);
+    b[i++] = (char)((s->line_tokens >> 24) & 0xFF);
     return i;
 }
 
@@ -104,6 +201,9 @@ void tree_sitter_org_inline_external_scanner_deserialize(void *p, const char *b,
     s->ts_substate = 0;
     s->citation_state = 0;
     s->prev_char = 0;
+    s->eol_no_close = 0;
+    s->column_spent = 0;
+    s->line_tokens = 0;
     if (l == 0) return;
     s->span_depth = (uint8_t)b[0];
     if (s->span_depth > SPAN_STACK_MAX) { s->span_depth = 0; return; }
@@ -117,6 +217,19 @@ void tree_sitter_org_inline_external_scanner_deserialize(void *p, const char *b,
                      | ((uint32_t)(uint8_t)b[base + 3] << 8)
                      | ((uint32_t)(uint8_t)b[base + 4] << 16)
                      | ((uint32_t)(uint8_t)b[base + 5] << 24));
+    if (base + 7 < l)
+        s->eol_no_close = (uint16_t)((uint16_t)(uint8_t)b[base + 6]
+                        | ((uint16_t)(uint8_t)b[base + 7] << 8));
+    if (base + 11 < l)
+        s->column_spent = (uint32_t)(uint8_t)b[base + 8]
+                        | ((uint32_t)(uint8_t)b[base + 9] << 8)
+                        | ((uint32_t)(uint8_t)b[base + 10] << 16)
+                        | ((uint32_t)(uint8_t)b[base + 11] << 24);
+    if (base + 15 < l)
+        s->line_tokens = (uint32_t)(uint8_t)b[base + 12]
+                       | ((uint32_t)(uint8_t)b[base + 13] << 8)
+                       | ((uint32_t)(uint8_t)b[base + 14] << 16)
+                       | ((uint32_t)(uint8_t)b[base + 15] << 24);
 }
 
 static void span_push(InlineState *s, uint8_t marker) {
@@ -167,10 +280,21 @@ static bool crosses_span_close(const InlineState *s, TSLexer *lexer,
     return span_post_close_char_ok(lexer);
 }
 
+static uint16_t span_close_memo_bit(int32_t marker) {
+    switch (marker) {
+    case '*': return EOL_NO_BOLD_CLOSE;
+    case '/': return EOL_NO_ITALIC_CLOSE;
+    case '_': return EOL_NO_UNDERLINE_CLOSE;
+    default:  return EOL_NO_STRIKE_CLOSE;   /* '+' */
+    }
+}
+
 /* Look ahead (token end already pinned) for a plausible close: same
  * marker, non-whitespace before it, valid char after it.  Emacs lets
  * the body span at most one newline, so give up at the second. */
 static bool span_close_ahead(InlineState *s, TSLexer *lexer, int32_t marker) {
+    uint16_t memo = span_close_memo_bit(marker);
+    if (s->eol_no_close & memo) return false;
     int newlines = 0;
     int32_t prev = 0;
     /* crosses_span_close needs the TRUE preceding char (the marker just
@@ -180,7 +304,10 @@ static bool span_close_ahead(InlineState *s, TSLexer *lexer, int32_t marker) {
     int32_t bprev = marker;
     while (!lexer->eof(lexer)) {
         int32_t k = lexer->lookahead;
-        if (k == '\n' && ++newlines == 2) return false;
+        if (k == '\n' && ++newlines == 2) {
+            s->eol_no_close |= memo;
+            return false;
+        }
         lexer->advance(lexer, false);
         if (k == marker
             && prev != 0 && prev != ' ' && prev != '\t' && prev != '\n'
@@ -190,6 +317,7 @@ static bool span_close_ahead(InlineState *s, TSLexer *lexer, int32_t marker) {
         prev = k;
         bprev = k;
     }
+    s->eol_no_close |= memo;
     return false;
 }
 
@@ -298,6 +426,7 @@ static PtRunResult scan_boundary_alpha_run(InlineState *s, TSLexer *lexer,
  * stale: `last` is the final char inside the token being emitted. */
 static bool emit_token(InlineState *s, TSLexer *lexer,
                        enum InlineExternal sym, int32_t last) {
+    s->line_tokens++;
     s->prev_char = last;
     lexer->result_symbol = (TSSymbol)sym;
     return true;
@@ -336,6 +465,8 @@ static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbo
     if (!span_pre_ok(s)) return false;
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
+    if (s->eol_no_close & EOL_NO_VERBATIM_CLOSE)
+        return emit_pending_as_text(s, lexer, valid_symbols, '=');
     int32_t k = lexer->lookahead;
     if (k == ' ' || k == '\t' || k == '\n' || k == '\r' || lexer->eof(lexer))
         return emit_pending_as_text(s, lexer, valid_symbols, '=');
@@ -349,9 +480,11 @@ static bool try_verbatim(InlineState *s, TSLexer *lexer, const bool *valid_symbo
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_VERBATIM_TOKEN, '=');
         }
-        if (crosses_span_close(s, lexer, k, prev)) break;
+        if (crosses_span_close(s, lexer, k, prev))
+            return emit_pending_as_text(s, lexer, valid_symbols, '=');
         prev = k;
     }
+    s->eol_no_close |= EOL_NO_VERBATIM_CLOSE;
     return emit_pending_as_text(s, lexer, valid_symbols, '=');
 }
 
@@ -361,6 +494,8 @@ static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) 
     if (!span_pre_ok(s)) return false;
     lexer->advance(lexer, false);
     lexer->mark_end(lexer);
+    if (s->eol_no_close & EOL_NO_CODE_CLOSE)
+        return emit_pending_as_text(s, lexer, valid_symbols, '~');
     int32_t k = lexer->lookahead;
     if (k == ' ' || k == '\t' || k == '\n' || k == '\r' || lexer->eof(lexer))
         return emit_pending_as_text(s, lexer, valid_symbols, '~');
@@ -374,9 +509,11 @@ static bool try_code(InlineState *s, TSLexer *lexer, const bool *valid_symbols) 
             lexer->mark_end(lexer);
             return emit_token(s, lexer, EXT_CODE_TOKEN, '~');
         }
-        if (crosses_span_close(s, lexer, k, prev)) break;
+        if (crosses_span_close(s, lexer, k, prev))
+            return emit_pending_as_text(s, lexer, valid_symbols, '~');
         prev = k;
     }
+    s->eol_no_close |= EOL_NO_CODE_CLOSE;
     return emit_pending_as_text(s, lexer, valid_symbols, '~');
 }
 
@@ -482,6 +619,10 @@ static bool scan_plain_text_run(InlineState *s, TSLexer *lexer,
             consumed = true;
             continue;
         }
+        /* The only committing consumer of a newline, so the only place a
+         * line's close-absence answers stop applying and its column
+         * budget starts over. */
+        if (cur == '\n') { s->eol_no_close = 0; s->column_spent = 0; s->line_tokens = 0; }
         s->prev_char = cur;
         lexer->advance(lexer, false);
         consumed = true;
@@ -747,13 +888,19 @@ static bool try_angle_or_ts_active(InlineState *s, TSLexer *lexer, const bool *v
  * lexes: target = 1+ (escape pair | non-]), then either `]]`, or
  * `][` + 1+ description chars + `]]`. */
 static bool link_regular_shape_ok(InlineState *s, TSLexer *lexer) {
+    if (s->eol_no_close & EOL_NO_LINK_CLOSE) return false;
     int part = 0;                     /* 0 = target, 1 = description */
     int32_t prev = '[';
     for (;;) {
         int n = 0;
         for (;;) {
             int32_t k = lexer->lookahead;
-            if (lexer->eof(lexer) || k == '\n') return false;
+            if (lexer->eof(lexer) || k == '\n') {
+                /* Only while still in the target: past a `][` the walk
+                 * started after a `]` this position has not seen yet. */
+                if (part == 0) s->eol_no_close |= EOL_NO_LINK_CLOSE;
+                return false;
+            }
             if (k == ']') break;
             lexer->advance(lexer, false);
             if (crosses_span_close(s, lexer, k, prev)) return false;
@@ -1046,6 +1193,8 @@ static bool try_inline_src_block(InlineState *s, TSLexer *lexer, const bool *val
         lexer->mark_end(lexer);
     }
     /* Cover only `src_` so JS rules can consume language + args + body. */
+    if (s->eol_no_close & EOL_NO_SRC_BRACE)
+        return emit_pending_as_text(s, lexer, valid_symbols, '_');
     /* consume language name: 1+ (ALPHA / DIGIT / '_' / '-' / '+') */
     if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)
         && lexer->lookahead != '_' && lexer->lookahead != '-'
@@ -1055,6 +1204,12 @@ static bool try_inline_src_block(InlineState *s, TSLexer *lexer, const bool *val
            (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead) ||
             lexer->lookahead == '_' || lexer->lookahead == '-' || lexer->lookahead == '+')) {
         lexer->advance(lexer, false);
+    }
+    /* Language chars can never be `{`, so a run that ran into the end of
+     * the line proves no body can open anywhere after `src_` on it. */
+    if (lexer->eof(lexer) || lexer->lookahead == '\n') {
+        s->eol_no_close |= EOL_NO_SRC_BRACE;
+        return emit_pending_as_text(s, lexer, valid_symbols, '_');
     }
     /* optional args: '[' ... ']' */
     if (lexer->lookahead == '[') {
@@ -1121,11 +1276,16 @@ static bool try_backslash(InlineState *s, TSLexer *lexer, const bool *valid_symb
 
     /* LaTeX \(...\) */
     if (lexer->lookahead == '(' && want_latex) {
+        if (s->eol_no_close & EOL_NO_MATH_PAREN)
+            return emit_pending_as_text(s, lexer, valid_symbols, '\\');
         lexer->advance(lexer, false);
         int32_t prev = '(';
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
-            if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+            if (c == '\n') {
+                s->eol_no_close |= EOL_NO_MATH_PAREN;
+                return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+            }
             if (c == '\\') {
                 lexer->advance(lexer, false);
                 if (lexer->lookahead == ')') {
@@ -1148,11 +1308,16 @@ static bool try_backslash(InlineState *s, TSLexer *lexer, const bool *valid_symb
 
     /* LaTeX \[...\] */
     if (lexer->lookahead == '[' && want_latex) {
+        if (s->eol_no_close & EOL_NO_MATH_BRACKET)
+            return emit_pending_as_text(s, lexer, valid_symbols, '\\');
         lexer->advance(lexer, false);
         int32_t prev = '[';
         while (!lexer->eof(lexer)) {
             int32_t c = lexer->lookahead;
-            if (c == '\n') return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+            if (c == '\n') {
+                s->eol_no_close |= EOL_NO_MATH_BRACKET;
+                return emit_pending_as_text(s, lexer, valid_symbols, '\\');
+            }
             if (c == '\\') {
                 lexer->advance(lexer, false);
                 if (lexer->lookahead == ']') {
@@ -1257,12 +1422,20 @@ static bool try_inline_babel_call(InlineState *s, TSLexer *lexer, const bool *va
         lexer->mark_end(lexer);
     }
     /* Cover only `call_` so JS rules consume name + args + result. */
+    if (s->eol_no_close & EOL_NO_CALL_PAREN)
+        return emit_pending_as_text(s, lexer, valid_symbols, '_');
     /* name: 1+(ALPHA/DIGIT/'_'/'-') */
     if (!is_alpha(lexer->lookahead) && !is_digit(lexer->lookahead)) return emit_pending_as_text(s, lexer, valid_symbols, '_');
     while (!lexer->eof(lexer) &&
            (is_alpha(lexer->lookahead) || is_digit(lexer->lookahead) ||
             lexer->lookahead == '_' || lexer->lookahead == '-'))
         lexer->advance(lexer, false);
+    /* Name chars can never be `(`, so a run that ran into the end of the
+     * line proves no argument list can open after `call_` on it. */
+    if (lexer->eof(lexer) || lexer->lookahead == '\n') {
+        s->eol_no_close |= EOL_NO_CALL_PAREN;
+        return emit_pending_as_text(s, lexer, valid_symbols, '_');
+    }
     /* optional [header] */
     if (lexer->lookahead == '[') {
         lexer->advance(lexer, false);
@@ -1290,6 +1463,7 @@ static bool try_inline_babel_call(InlineState *s, TSLexer *lexer, const bool *va
  * lookahead: they advance but never move mark_end. */
 
 static bool braced_script_ahead(InlineState *s, TSLexer *lexer) {
+    if (s->eol_no_close & EOL_NO_SCRIPT_BRACE) return false;
     lexer->advance(lexer, false);          /* '{' */
     int n = 0;
     int32_t prev = '{';
@@ -1301,7 +1475,11 @@ static bool braced_script_ahead(InlineState *s, TSLexer *lexer) {
         prev = c;
         if (n < 2) n++;
     }
-    return n > 0 && lexer->lookahead == '}';
+    if (lexer->lookahead != '}') {
+        s->eol_no_close |= EOL_NO_SCRIPT_BRACE;
+        return false;
+    }
+    return n > 0;
 }
 
 static bool plain_script_ahead(InlineState *s, TSLexer *lexer) {
@@ -1330,6 +1508,9 @@ static void scan_underscore_ahead(InlineState *s, TSLexer *lexer,
                                   bool *script_ok, bool *close_ok) {
     *script_ok = false;
     *close_ok = false;
+    /* With no close left on the line the answer is fixed once the body
+     * run has ended, so the walk stops there instead of at the newline. */
+    bool no_close = (s->eol_no_close & EOL_NO_USCORE_CLOSE) != 0;
     int phase = 0;               /* 0 = sign slot, 1 = in run, 2 = done */
     int32_t prev = 0;
     /* See span_close_ahead: crosses_span_close needs the TRUE preceding
@@ -1339,8 +1520,12 @@ static void scan_underscore_ahead(InlineState *s, TSLexer *lexer,
     int32_t bprev = '_';
     int newlines = 0;
     while (!lexer->eof(lexer)) {
+        if (no_close && phase == 2) return;
         int32_t k = lexer->lookahead;
-        if (k == '\n' && ++newlines == 2) return;
+        if (k == '\n' && ++newlines == 2) {
+            s->eol_no_close |= EOL_NO_USCORE_CLOSE;
+            return;
+        }
         if (k == '_') {
             phase = 2;
             lexer->advance(lexer, false);
@@ -1363,6 +1548,7 @@ static void scan_underscore_ahead(InlineState *s, TSLexer *lexer,
         prev = k;
         bprev = k;
     }
+    s->eol_no_close |= EOL_NO_USCORE_CLOSE;
 }
 
 static bool script_pre_blocked(const InlineState *s) {
@@ -1774,14 +1960,46 @@ bool tree_sitter_org_inline_external_scanner_scan(void *payload, TSLexer *lexer,
 
     if (lexer->eof(lexer)) return false;
 
-    /* Reset prev_char at the BOL of each range (column 0).  The
-     * inline parser is injected per-paragraph / per-headline; each
-     * injection starts at column 0, where the next emphasis open
-     * has BOL semantics regardless of whatever prev_char the
-     * previous injection happened to leave behind.  Without this
-     * reset, the FIRST emphasis attempt of each new injection
-     * inherits the LAST char of the previous one. */
-    if (lexer->get_column(lexer) == 0) s->prev_char = 0;
+    /* Reset prev_char at the start of each injection range.  The inline
+     * parser is injected per-paragraph / per-headline; the first emphasis
+     * open of a range has BOL semantics regardless of whatever prev_char
+     * the previous range left behind. */
+    if (lexer->is_at_included_range_start(lexer)) {
+        s->prev_char = 0;
+        s->eol_no_close = 0;
+        s->column_spent = 0;
+        s->line_tokens = 0;
+    }
+
+    /* Ask for the column -- until one line's answers have cost more than
+     * COLUMN_BUDGET characters of re-walking.
+     *
+     * The answer itself only resets prev_char at a row start, which is
+     * redundant inside a range: a token can end at a row start only by
+     * ending with the newline itself (internal tokens never span one),
+     * leaving prev_char == '\n', which every pre-char rule accepts
+     * exactly where it accepts 0.  The CALL is what matters -- asking
+     * marks the token column-dependent, and tree-sitter then refuses to
+     * reuse it once an edit shifts its column, which is what keeps an
+     * incremental reparse of an edited line equal to a fresh parse of
+     * that line (this scanner's tokens depend on the character before
+     * them through prev_char, which tree-sitter cannot see).
+     *
+     * But get_column re-walks the row from its start on every call, so
+     * asking once per token costs O(column) per token: one 64 KB line
+     * took ~9 s, freezing an editor that parses on the main thread.  So
+     * it is budgeted, and line_tokens carries a weaker form of the same
+     * barrier past the budget -- a line short enough to edit comfortably
+     * is covered exactly, and a pathologically long one degrades instead
+     * of freezing.  Gating the call on the valid_symbols that actually
+     * depend on prev_char was measured and does not help: on the inputs
+     * that matter every call has one of them valid, so the gated form
+     * costs exactly what the ungated one does. */
+    if (s->column_spent < COLUMN_BUDGET) {
+        uint32_t col = lexer->get_column(lexer);
+        s->column_spent += (col > COLUMN_BUDGET) ? COLUMN_BUDGET : col;
+        if (col == 0) s->prev_char = 0;
+    }
 
     /* --- Inside-timestamp sub-state machine -------------------------------- */
     if (s->ts_substate == TS_EXPECT_DATE) {
