@@ -44,7 +44,7 @@ $(INLINE_SO): $(INLINE_SOURCES) $(INLINE_HEADERS) | $(BUILD_DIR)
 # so a missing node_modules/ (every fresh clone) can't drag the Node toolchain
 # into a build that only needs a C compiler.
 generate: node_modules/.bin/tree-sitter
-	./node_modules/.bin/tree-sitter generate
+	./node_modules/.bin/tree-sitter generate --abi 14
 
 # CI guard: regenerating from grammar.js must reproduce the committed
 # sources byte-for-byte.
