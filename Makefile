@@ -5,7 +5,7 @@
 
 # The default build needs only a C compiler: parser.c and the tree_sitter
 # headers are committed.  `make generate` (maintainers, after a grammar.js
-# edit) is the only target that needs Node + pnpm/npm for tree-sitter-cli.
+# edit) is the only target that needs Node + pnpm for tree-sitter-cli.
 
 .PHONY: build generate check-generated clean test spec-check test-spec test-no-error test-stress _freshness
 
@@ -41,7 +41,7 @@ $(INLINE_SO): $(INLINE_SOURCES) $(INLINE_HEADERS) | $(BUILD_DIR)
 # src/parser.c, src/grammar.json, src/node-types.json and src/tree_sitter/*.h
 # are generated from grammar.js and committed so the default build needs no
 # tree-sitter-cli.  Maintainer-only; deliberately NOT a build prerequisite,
-# so a missing node_modules/ (every fresh clone) can't drag the npm toolchain
+# so a missing node_modules/ (every fresh clone) can't drag the Node toolchain
 # into a build that only needs a C compiler.
 generate: node_modules/.bin/tree-sitter
 	./node_modules/.bin/tree-sitter generate
@@ -52,11 +52,7 @@ check-generated: generate
 	git diff --exit-code -- src/parser.c src/grammar.json src/node-types.json src/tree_sitter
 
 node_modules/.bin/tree-sitter:
-	@if command -v pnpm >/dev/null 2>&1; then \
-		pnpm install --silent; \
-	else \
-		npm install --silent; \
-	fi
+	pnpm install --frozen-lockfile --silent
 
 test: build node_modules/.bin/tree-sitter
 	./node_modules/.bin/tree-sitter test
