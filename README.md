@@ -31,11 +31,13 @@ the filter only kicks in when `[…]` appears inside a timestamp.
 ## Build
 
 ```sh
-pnpm install
 make
 ```
 
-Outputs `build/<arch>/parser.{so,dylib,dll}`.
+Builds `build/<os>-<arch>/org_inline.so` (`.so` on every platform) with
+a C compiler; `<os>-<arch>` is `uname -s` in lower case and `uname -m`,
+such as `linux-x86_64`. `make test` and `make generate` also need Node
+and pnpm.
 
 ## Test
 
